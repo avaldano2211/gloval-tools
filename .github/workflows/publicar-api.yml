@@ -1,0 +1,46 @@
+# Publica el API gloval-one-api-prod desde GitHub (sin la Mac).
+# Se dispara al hacer push a la rama publicar-api-prod; publica el zip indicado en deploy/PUBLICAR_API.txt.
+# Login a Azure por OIDC (identidad "github-publicar-api", sin claves). Variables del repo:
+# AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID.
+name: Publicar API
+on:
+  push:
+    branches: [publicar-api-prod]
+  workflow_dispatch:
+permissions:
+  id-token: write
+  contents: read
+concurrency: publicar-api
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Zip a publicar
+        id: zip
+        run: |
+          Z="$(head -1 deploy/PUBLICAR_API.txt | tr -d '\r')"
+          test -f "$Z"
+          echo "zip=$Z" >> "$GITHUB_OUTPUT"
+          sha256sum "$Z"
+          REMOTO=false; unzip -l "$Z" | grep -q ' node_modules/' || REMOTO=true
+          echo "remoto=$REMOTO" >> "$GITHUB_OUTPUT"
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Publicar
+        run: |
+          az functionapp deployment source config-zip -g RG-Gloval-One -n gloval-one-api-prod \
+            --src "${{ steps.zip.outputs.zip }}" --build-remote ${{ steps.zip.outputs.remoto }}
+      - name: Verificar
+        run: |
+          for i in $(seq 1 24); do
+            c=$(curl -s -o /dev/null -w '%{http_code}' -m 30 -X POST https://gloval-one-api-prod.azurewebsites.net/api/azure \
+              -H 'Content-Type: application/json' -d '{"op":"whoami"}' || true)
+            echo "intento $i: $c"; [ "$c" = "401" ] && break; sleep 30
+          done
+          [ "$c" = "401" ] || { echo "El API no responde"; exit 1; }
+          az functionapp function list -g RG-Gloval-One -n gloval-one-api-prod --query "[].name" -o tsv | tee /tmp/f.txt | wc -l
