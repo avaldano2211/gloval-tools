@@ -1,11 +1,10 @@
 # Publica el API gloval-one-api-prod desde GitHub (sin la Mac).
-# Se dispara al hacer push a la rama publicar-api-prod; publica el zip indicado en deploy/PUBLICAR_API.txt.
-# Login a Azure por OIDC (identidad "github-publicar-api", sin claves). Variables del repo:
-# AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID.
+# Se dispara cuando cambia deploy/PUBLICAR_API.txt (1ª línea = ruta del zip) o a mano.
+# Login a Azure por OIDC (app "github-publicar-api", sin claves; solo rol sobre gloval-one-api-prod).
 name: Publicar API
 on:
   push:
-    branches: [publicar-api-prod]
+    paths: [deploy/PUBLICAR_API.txt]
   workflow_dispatch:
 permissions:
   id-token: write
@@ -28,9 +27,9 @@ jobs:
           echo "remoto=$REMOTO" >> "$GITHUB_OUTPUT"
       - uses: azure/login@v2
         with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          client-id: 39dd73c8-7c6c-4147-87ae-01b4a13cd39f
+          tenant-id: 61213a0a-11f4-4b00-8ee2-55165e049e96
+          subscription-id: f4267bd9-d56d-4ee6-8461-1e868ac48d70
       - name: Publicar
         run: |
           az functionapp deployment source config-zip -g RG-Gloval-One -n gloval-one-api-prod \
