@@ -1,1 +1,1 @@
-deploy/api_wr_aviso_11dic/api_wr_aviso_notas.zip
+deploy/api_wr_aviso_11dic/api_wr_notas_envio_12dic.zip
