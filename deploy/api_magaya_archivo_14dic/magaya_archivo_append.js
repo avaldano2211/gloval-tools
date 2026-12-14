@@ -22,7 +22,7 @@ const __MA = {
   pagina: 50,
   oficinas: {
     US: { url: process.env.MAGAYA_USA_URL || 'http://174.129.215.226:3691/Invoke?Handler=CSSoapService', u: 'MAGAYA_US_USER', p: 'MAGAYA_US_PASSWORD',
-      tipos: ['SH', 'WH', 'CR', 'PK', 'BK', 'QT', 'PO', 'SO', 'TR', 'IV'] },
+      tipos: ['PK', 'CR', 'WH', 'SH', 'BK', 'QT', 'PO', 'SO', 'TR', 'IV'] },
     EC: { url: process.env.MAGAYA_EC_URL || 'http://186.3.151.99:3691/Invoke?Handler=CSSoapService', u: 'MAGAYA_EC_USER', p: 'MAGAYA_EC_PASSWORD',
       tipos: ['SH', 'IN', 'BI', 'PM', 'CK', 'DP', 'JE', 'WH', 'CR', 'PK', 'BK', 'QT', 'PO', 'SO', 'TR', 'IV'] },
     PA: { url: process.env.MAGAYA_PA_URL || 'http://44.198.28.219:3691/Invoke?Handler=CSSoapService', u: 'MAGAYA_PA_USER', p: 'MAGAYA_PA_PASSWORD',
