@@ -1,1 +1,1 @@
-deploy/api_wr_aviso_11dic/api_wr_notas_envio_12dic.zip
+deploy/api_magaya_archivo_14dic/api_magaya_archivo_qbo_facturar_14dic.zip
