@@ -13,7 +13,7 @@
 // GET /api/magaya-archivo con header x-gloval-system-key.
 import { app as __appMA } from '@azure/functions';
 import { BlobServiceClient as __BSCMA, StorageSharedKeyCredential as __SKCMA } from '@azure/storage-blob';
-import { gzipSync as __gzipMA } from 'zlib';
+import { gzipSync as __gzipMA, gunzipSync as __gunzipMA } from 'zlib';
 
 const __MA = {
   container: process.env.MAGAYA_ARCHIVO_CONTAINER || 'magaya-archivo',
@@ -309,6 +309,21 @@ __appMA.http('magaya-archivo', {
           const r = await __maVentana(cli, of, tipo, body.desde, body.hasta, Date.now() + 60000);
           return { jsonBody: { ok: true, ...r, carpeta: `${of}/${tipo}/${body.desde.slice(0, 4)}/${body.desde}_${body.hasta}/` } };
         } finally { await cli.end(); }
+      }
+      if (body.accion === 'listar') {
+        // Lista nombres del contenedor (máx. 500) bajo un prefijo.
+        const c = __maCont(), out = [];
+        for await (const it of c.listBlobsFlat({ prefix: String(body.prefijo || '') })) { out.push({ n: it.name, b: it.properties.contentLength }); if (out.length >= 500) break; }
+        return { jsonBody: { prefijo: body.prefijo || '', blobs: out } };
+      }
+      if (body.accion === 'leer') {
+        // Devuelve un blob (descomprimido si es .gz), recortado a 'max' caracteres (por defecto 1 MB).
+        const b = __maCont().getBlockBlobClient(String(body.ruta || ''));
+        if (!(await b.exists())) return { status: 404, jsonBody: { error: 'no existe' } };
+        let buf = await b.downloadToBuffer();
+        if (String(body.ruta).endsWith('.gz')) buf = __gunzipMA(buf);
+        const txt = buf.toString('utf8'), max = Math.min(Number(body.max) || 1e6, 5e6);
+        return { jsonBody: { ruta: body.ruta, largo: txt.length, texto: txt.slice(0, max) } };
       }
       if (body.accion === 'mover') {
         // Reposiciona el cursor de un tipo (p. ej. barrido final de los últimos meses tras el 31-dic).

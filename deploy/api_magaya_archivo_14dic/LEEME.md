@@ -5,7 +5,7 @@ Zip = vivo `deploy/api_wr_aviso_11dic/api_wr_notas_envio_12dic.zip` (rama claude
 
 Agrega 2 funciones:
 - timer `magaya-archivo--cada-10-min` (solo 23:00-12:59 UTC = 18:00-07:59 NY; USA solo :00-:27 y nunca 04-09 UTC).
-- http `GET/POST /api/magaya-archivo` (header x-gloval-system-key): avance; `{"accion":"prueba",...}` una ventana; `{"accion":"mover",...}` reposiciona un cursor.
+- http `GET/POST /api/magaya-archivo` (header x-gloval-system-key): avance; `{"accion":"prueba",...}` una ventana; `{"accion":"mover",...}` reposiciona un cursor; `listar` {prefijo} y `leer` {ruta, max} para ver el archivo.
 
 Guarda en el contenedor `magaya-archivo` (cuenta AZURE_STORAGE_ACCOUNT):
 `<OF>/<TIPO>/<AÑO>/<desde>_<hasta>/pNNNN.xml.gz` (páginas de 50 documentos, XML completo de Magaya) + `manifest.json`;
@@ -17,5 +17,5 @@ Reversa: volver a publicar `deploy/api_wr_aviso_11dic/api_wr_notas_envio_12dic.z
 ## Zip combinado para publicar (14-dic ~6:05 p.m. NY)
 `api_magaya_archivo_qbo_facturar_14dic.zip` = `api_magaya_archivo_14dic.zip` + parche QBO-FACTURAR-14DIC
 (`patch_facturar.py` de la rama claude/project-thread-p03hlr, deploy/api_qbo_facturar_14dic/; qbo-facturar apagada
-hasta QBO_FACTURAR_ON=1). sha256 dist/index.js: eef7b16977dd474629476761b44e9aa52003092522a44816da6cf52ded985700.
+hasta QBO_FACTURAR_ON=1). sha256 dist/index.js: 5421c52e84c3f727d6a4319e683fdfb15ad73899f4a97d473aec88c69e09b165.
 PRÓXIMO deploy parte de este zip. Reversa: `deploy/api_wr_aviso_11dic/api_wr_notas_envio_12dic.zip`.
