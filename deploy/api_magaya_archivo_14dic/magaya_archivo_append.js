@@ -284,10 +284,12 @@ function __maOficinasAhora(d = new Date()) {
   let fin = d.getTime() + 9 * 60000;
   if (h === 12) fin = Math.min(fin, Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 12, 55, 0));
   let finUS = fin;
-  if (mi < 25 && ![4, 5, 6, 7, 8, 9].includes(h)) {
+  // 15-dic: Andrés pidió darle duro; QBO horario pausado hasta 6 a.m. NY -> USA usa la hora completa hasta 04:00Z del 16-dic.
+  const usLibre = d.getTime() < Date.UTC(2026, 11, 16, 4, 0, 0);
+  if ((mi < 25 || usLibre) && ![4, 5, 6, 7, 8, 9].includes(h)) {
     ofs.unshift('US');
     // USA debe soltar la sesión antes de :30 (QBO entra :35).
-    finUS = Math.min(fin, Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), h, 27, 0));
+    finUS = usLibre ? fin : Math.min(fin, Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), h, 27, 0));
   }
   return { oficinas: ofs, fin, finUS };
 }
