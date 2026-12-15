@@ -198,6 +198,7 @@ async function __maOficina(of, deadline, soloTipo) {
   const hoy = __maIso(new Date());
   const tope = __MA.hasta < hoy ? __MA.hasta : hoy;
   const res = { oficina: of, ventanas: 0, docs: 0, errores: [] };
+  let denegados = 0;
   const cli = new __MaCliente(cfg.url, process.env[cfg.u], process.env[cfg.p]);
   if (!cli.user || !cli.pass) { res.errores.push(`faltan ${cfg.u}/${cfg.p}`); return res; }
   try {
@@ -237,7 +238,13 @@ async function __maOficina(of, deadline, soloTipo) {
           st.error = `${s}..${e}: ${String(err.message || err).slice(0, 300)}`; st.errores = (st.errores || 0) + 1;
           res.errores.push(`${tipo} ${st.error}`);
           await __maGuardarEstado(of, estado);
-          if (err instanceof __MaDenied) throw err;
+          // access_denied a mitad de ventana = otro proceso abrió sesión con el mismo usuario y tumbó la nuestra.
+          // Sesión nueva y se reintenta la misma ventana (hasta 4 veces por corrida).
+          if (err instanceof __MaDenied) {
+            if (++denegados > 4) throw err;
+            await cli.end(); await new Promise((r) => setTimeout(r, 15000)); await cli.start();
+            continue;
+          }
           // Sesión nueva tras un error (timeouts dejan la sesión rara); sigue con el próximo tipo.
           await cli.end(); await cli.start();
           break;
