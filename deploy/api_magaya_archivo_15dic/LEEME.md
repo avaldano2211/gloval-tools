@@ -2,3 +2,4 @@ Zip = deploy/api_cmm_vistas_14dic/api_cmm_vistas_14dic.zip (vivo d930585) con ma
 Reversa: PUBLICAR_API.txt -> deploy/api_cmm_vistas_14dic/api_cmm_vistas_14dic.zip
 
 - 15-dic 02:0xZ: api_magaya_archivo_cargar_15dic.zip = reintento + accion "cargar" generica (PK -> dbo.job_pickup_importar_magaya_xml, SH -> dbo.job_emb_importar_magaya_xml). OK de Andres en tarjeta. Reversa: PUBLICAR_API.txt -> deploy/api_magaya_archivo_15dic/api_magaya_archivo_reintento_15dic.zip
+- 15-dic 03:4xZ: api_magaya_archivo_cargos_15dic.zip = cargar_15dic + IN/BI en la accion cargar (dbo.job_emb_cargos_importar_magaya_xml, SQL 279). Reversa: PUBLICAR_API.txt -> deploy/api_magaya_archivo_15dic/api_magaya_archivo_cargar_15dic.zip
