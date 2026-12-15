@@ -1,1 +1,1 @@
-deploy/api_magaya_archivo_15dic/api_magaya_archivo_cr_15dic.zip
+deploy/api_magaya_archivo_15dic/api_magaya_archivo_ushora_15dic.zip
