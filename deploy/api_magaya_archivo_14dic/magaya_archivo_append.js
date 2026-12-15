@@ -346,19 +346,21 @@ __appMA.http('magaya-archivo', {
         const txt = buf.toString('utf8'), max = Math.min(Number(body.max) || 1e6, 5e6);
         return { jsonBody: { ruta: body.ruta, largo: txt.length, texto: txt.slice(0, max) } };
       }
-      if (body.accion === 'cargar_pk') {
-        // Carga UNA página PK del archivo en Gloval One (proc del hilo Pickups, SQL 272). Idempotente.
+      if (body.accion === 'cargar' || body.accion === 'cargar_pk') {
+        // Carga UNA página del archivo en Gloval One con el proc del tipo (idempotentes, upsert por oficina+GUID).
+        const PROCS = { PK: 'dbo.job_pickup_importar_magaya_xml', SH: 'dbo.job_emb_importar_magaya_xml' };
         const ruta = String(body.ruta || '');
-        if (!/^(US|EC|PA|PE)\/PK\/\d{4}\/[\d-]+_[\d-]+\/p\d{4}\.xml\.gz$/.test(ruta)) return { status: 400, jsonBody: { error: 'ruta inválida' } };
+        const m = ruta.match(/^(US|EC|PA|PE)\/([A-Z]{2})\/\d{4}\/[\d-]+_[\d-]+\/p\d{4}\.xml\.gz$/);
+        if (!m || !PROCS[m[2]] || (body.accion === 'cargar_pk' && m[2] !== 'PK')) return { status: 400, jsonBody: { error: 'ruta inválida o tipo sin cargador', tipos: Object.keys(PROCS) } };
         const b = __maCont().getBlockBlobClient(ruta);
         if (!(await b.exists())) return { status: 404, jsonBody: { error: 'no existe' } };
         const xml = __gunzipMA(await b.downloadToBuffer()).toString('utf8');
         const pool = await __poolSisMA();
         const r = await pool.request()
           .input('p_xml', __mssqlMA.NVarChar(__mssqlMA.MAX), xml)
-          .input('p_oficina', __mssqlMA.NVarChar(10), ruta.slice(0, 2))
-          .execute('dbo.job_pickup_importar_magaya_xml');
-        return { jsonBody: { ok: true, ruta, largo: xml.length, resultado: (r.recordset || [])[0] || null } };
+          .input('p_oficina', __mssqlMA.NVarChar(10), m[1])
+          .execute(PROCS[m[2]]);
+        return { jsonBody: { ok: true, ruta, proc: PROCS[m[2]], largo: xml.length, resultado: (r.recordset || [])[0] || null } };
       }
       if (body.accion === 'mover') {
         // Reposiciona el cursor de un tipo (p. ej. barrido final de los últimos meses tras el 31-dic).
