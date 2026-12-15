@@ -348,7 +348,7 @@ __appMA.http('magaya-archivo', {
       }
       if (body.accion === 'cargar' || body.accion === 'cargar_pk') {
         // Carga UNA página del archivo en Gloval One con el proc del tipo (idempotentes, upsert por oficina+GUID).
-        const PROCS = { PK: 'dbo.job_pickup_importar_magaya_xml', SH: 'dbo.job_emb_importar_magaya_xml' };
+        const PROCS = { PK: 'dbo.job_pickup_importar_magaya_xml', SH: 'dbo.job_emb_importar_magaya_xml', IN: 'dbo.job_emb_cargos_importar_magaya_xml', BI: 'dbo.job_emb_cargos_importar_magaya_xml' };
         const ruta = String(body.ruta || '');
         const m = ruta.match(/^(US|EC|PA|PE)\/([A-Z]{2})\/\d{4}\/[\d-]+_[\d-]+\/p\d{4}\.xml\.gz$/);
         if (!m || !PROCS[m[2]] || (body.accion === 'cargar_pk' && m[2] !== 'PK')) return { status: 400, jsonBody: { error: 'ruta inválida o tipo sin cargador', tipos: Object.keys(PROCS) } };
