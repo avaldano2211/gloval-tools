@@ -14,6 +14,20 @@
 import { app as __appMA } from '@azure/functions';
 import { BlobServiceClient as __BSCMA, StorageSharedKeyCredential as __SKCMA } from '@azure/storage-blob';
 import { gzipSync as __gzipMA, gunzipSync as __gunzipMA } from 'zlib';
+import __mssqlMA from 'mssql';
+
+let __poolMA = null;
+function __poolSisMA() {
+  if (!__poolMA) {
+    __poolMA = new __mssqlMA.ConnectionPool({
+      server: process.env.AZURE_SQL_SERVER, database: process.env.AZURE_SQL_DATABASE,
+      user: process.env.AZURE_SQL_SISTEMA_USER, password: process.env.AZURE_SQL_SISTEMA_PASSWORD,
+      options: { encrypt: true }, pool: { max: 2, min: 0, idleTimeoutMillis: 30000 },
+      connectionTimeout: 60000, requestTimeout: 600000,
+    }).connect().catch((e) => { __poolMA = null; throw e; });
+  }
+  return __poolMA;
+}
 
 const __MA = {
   container: process.env.MAGAYA_ARCHIVO_CONTAINER || 'magaya-archivo',
@@ -331,6 +345,20 @@ __appMA.http('magaya-archivo', {
         if (String(body.ruta).endsWith('.gz')) buf = __gunzipMA(buf);
         const txt = buf.toString('utf8'), max = Math.min(Number(body.max) || 1e6, 5e6);
         return { jsonBody: { ruta: body.ruta, largo: txt.length, texto: txt.slice(0, max) } };
+      }
+      if (body.accion === 'cargar_pk') {
+        // Carga UNA página PK del archivo en Gloval One (proc del hilo Pickups, SQL 272). Idempotente.
+        const ruta = String(body.ruta || '');
+        if (!/^(US|EC|PA|PE)\/PK\/\d{4}\/[\d-]+_[\d-]+\/p\d{4}\.xml\.gz$/.test(ruta)) return { status: 400, jsonBody: { error: 'ruta inválida' } };
+        const b = __maCont().getBlockBlobClient(ruta);
+        if (!(await b.exists())) return { status: 404, jsonBody: { error: 'no existe' } };
+        const xml = __gunzipMA(await b.downloadToBuffer()).toString('utf8');
+        const pool = await __poolSisMA();
+        const r = await pool.request()
+          .input('p_xml', __mssqlMA.NVarChar(__mssqlMA.MAX), xml)
+          .input('p_oficina', __mssqlMA.NVarChar(10), ruta.slice(0, 2))
+          .execute('dbo.job_pickup_importar_magaya_xml');
+        return { jsonBody: { ok: true, ruta, largo: xml.length, resultado: (r.recordset || [])[0] || null } };
       }
       if (body.accion === 'mover') {
         // Reposiciona el cursor de un tipo (p. ej. barrido final de los últimos meses tras el 31-dic).
