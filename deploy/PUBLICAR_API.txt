@@ -1,1 +1,1 @@
-deploy/api_magaya_archivo_14dic/api_magaya_archivo_qbo_facturar_14dic.zip
+deploy/api_cmm_vistas_14dic/api_cmm_vistas_14dic.zip
