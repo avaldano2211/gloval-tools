@@ -141,6 +141,34 @@ async function __maAsegurar() {
 async function __maPut(path, data, tipo) {
   await __maCont().getBlockBlobClient(path).uploadData(data, { blobHTTPHeaders: { blobContentType: tipo } });
 }
+// Enlaza los adjuntos de un documento Magaya con Gloval One (SQL 300: dbo.job_emb_adjuntos_magaya):
+// el proc ubica la house/carpeta por magaya_guid, registra emb_adjuntos y devuelve la ruta destino en ops-documents.
+async function __maAdjG1(of, guid, ij, res) {
+  if (ij.g1 || (SP_ADJ_G1.falta && Date.now() < SP_ADJ_G1.falta)) return;
+  try {
+    const lista = ij.adjuntos.filter((a) => a.ruta).map((a) => ({ id: String(a.id), nombre: a.nombre, origen: a.ruta, bytes: a.bytes, mime: a.mime }));
+    const pool = await __poolSisMA();
+    const r = await pool.request()
+      .input('p_oficina', __mssqlMA.NVarChar(10), of)
+      .input('p_guid', __mssqlMA.NVarChar(80), guid)
+      .input('p_json', __mssqlMA.NVarChar(__mssqlMA.MAX), JSON.stringify(lista))
+      .execute('dbo.job_emb_adjuntos_magaya');
+    const filas = r.recordset || [];
+    if (!filas.length) { res.g1_sin_embarque++; return; } // embarque aún no cargado en G1: se reintenta en la próxima pasada
+    const dest = __maSvc.getContainerClient('ops-documents');
+    for (const f of filas) {
+      const src = __maCont().getBlockBlobClient(f.origen);
+      const props = await src.getProperties();
+      await dest.getBlockBlobClient(f.ruta).uploadData(await src.downloadToBuffer(), { blobHTTPHeaders: { blobContentType: props.contentType || 'application/octet-stream' } });
+    }
+    ij.g1 = new Date().toISOString(); res.g1 += filas.length;
+  } catch (e) {
+    const msg = String(e.message || e).slice(0, 200);
+    if (/Could not find stored procedure|job_emb_adjuntos_magaya/i.test(msg)) SP_ADJ_G1.falta = Date.now() + 300000; // SQL 300 aún no aplicado
+    res.g1_error = msg;
+  }
+}
+const SP_ADJ_G1 = { falta: 0 };
 async function __maGetJson(path) {
   const b = __maCont().getBlockBlobClient(path);
   if (!(await b.exists())) return null;
@@ -284,10 +312,12 @@ function __maOficinasAhora(d = new Date()) {
   let fin = d.getTime() + 9 * 60000;
   if (h === 12) fin = Math.min(fin, Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 12, 55, 0));
   let finUS = fin;
-  if (mi < 25 && ![4, 5, 6, 7, 8, 9].includes(h)) {
+  // 15-dic: Andrés pidió darle duro; QBO horario pausado hasta 6 a.m. NY -> USA usa la hora completa hasta 04:00Z del 16-dic.
+  const usLibre = d.getTime() < Date.UTC(2026, 11, 16, 4, 0, 0);
+  if ((mi < 25 || usLibre) && ![4, 5, 6, 7, 8, 9].includes(h)) {
     ofs.unshift('US');
     // USA debe soltar la sesión antes de :30 (QBO entra :35).
-    finUS = Math.min(fin, Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), h, 27, 0));
+    finUS = usLibre ? fin : Math.min(fin, Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), h, 27, 0));
   }
   return { oficinas: ofs, fin, finUS };
 }
@@ -337,6 +367,91 @@ __appMA.http('magaya-archivo', {
         for await (const it of c.listBlobsFlat({ prefix: String(body.prefijo || '') })) { out.push({ n: it.name, b: it.properties.contentLength }); if (out.length >= 500) break; }
         return { jsonBody: { prefijo: body.prefijo || '', blobs: out } };
       }
+      if (body.accion === 'adjuntos') {
+        // Copia los adjuntos de los documentos de UNA página del archivo (SH por ahora) a <OF>/_adjuntos/<TIPO>/<GUID>/.
+        // Idempotente y reanudable: salta GUID con index.json. Corta a los ~200 s y devuelve pendiente=true (volver a llamar).
+        const ruta = String(body.ruta || '');
+        const m = ruta.match(/^(US|EC|PA|PE)\/([A-Z]{2})\/\d{4}\/[\d-]+_[\d-]+\/p\d{4}\.xml\.gz$/);
+        if (!m) return { status: 400, jsonBody: { error: 'ruta inválida' } };
+        const of = m[1], tipo = m[2], cfg = __MA.oficinas[of];
+        const limite = Date.now() + Math.min(Number(body.segundos) || 200, 220) * 1000;
+        const bb = __maCont().getBlockBlobClient(ruta);
+        if (!(await bb.exists())) return { status: 404, jsonBody: { error: 'no existe' } };
+        const xml = __gunzipMA(await bb.downloadToBuffer()).toString('utf8');
+        // Todos los documentos de la página, también los anidados (houses dentro de masters): GUID + Number propio.
+        const docs = new Map();
+        const reD = new RegExp('<(\\w+) GUID="([^"]+)" Type="' + tipo + '"><CreatedOn>[^<]*</CreatedOn><Number>([^<]*)</Number>', 'g');
+        let dm; while ((dm = reD.exec(xml)) !== null) if (!docs.has(dm[2])) docs.set(dm[2], __maDec(dm[3]));
+        const res = { ok: true, ruta, docs: docs.size, ya: 0, con_adjuntos: 0, sin_adjuntos: 0, archivos: 0, bytes: 0, fallidos: 0, g1: 0, g1_sin_embarque: 0, g1_error: null, errores: [], pendiente: false };
+        const cli = new __MaCliente(cfg.url, process.env[cfg.u], process.env[cfg.p]);
+        await cli.start();
+        let denegados = 0;
+        try {
+          for (const [guid, numero] of docs) {
+            if (Date.now() > limite) { res.pendiente = true; break; }
+            const base = `${of}/_adjuntos/${tipo}/${guid}/`;
+            const idx = __maCont().getBlockBlobClient(base + 'index.json');
+            if (!body.forzar && (await idx.exists())) {
+              // Índice viejo con fallas (antes del arreglo de GetAttachment): se rehace. Si está bien, solo falta enlazar a Gloval One.
+              const ij = JSON.parse((await idx.downloadToBuffer()).toString('utf8'));
+              if (!(ij.adjuntos || []).some((a) => a.error)) {
+                res.ya++;
+                if (!ij.g1 && (ij.adjuntos || []).length) { await __maAdjG1(of, guid, ij, res); await __maPut(base + 'index.json', Buffer.from(JSON.stringify(ij)), 'application/json'); }
+                continue;
+              }
+            }
+            try {
+              const tl = await cli.call('GetAllAttachments', `<s0:GetAllAttachments>${__maXi('access_key', cli.ak)}${__maXi('flags', '0')}${__maXs('type', tipo)}${__maXs('number', numero)}</s0:GetAllAttachments>`, 60000);
+              const lx = __maDec((tl.match(/<(?:\w+:)?attach_list_xml[^>]*>([\s\S]*?)<\/(?:\w+:)?attach_list_xml>/) || [])[1] || '');
+              const lista = [];
+              const reA = /<Attachment\b([^>]*)(?:\/>|>([\s\S]*?)<\/Attachment>)/g; let am;
+              while ((am = reA.exec(lx)) !== null) {
+                const at = am[1] || '', bl = am[2] || '';
+                const val = (t) => ((bl.match(new RegExp('<' + t + '>([^<]*)</' + t + '>')) || [])[1] || '');
+                const id = (at.match(/Identifier="([^"]+)"/) || [])[1] || (at.match(/\bId="([^"]+)"/) || [])[1] || val('Identifier') || val('Id');
+                const nombre = (at.match(/Name="([^"]+)"/) || [])[1] || val('Name') || val('FileName') || ('adjunto-' + id);
+                if (id) lista.push({ id, nombre: __maDec(nombre), ext: val('Extension'), creado: val('CreatedOn') });
+              }
+              const out = [];
+              for (const a of lista) {
+                if (Date.now() > limite) { res.pendiente = true; break; }
+                try {
+                  const t1 = await cli.call('GetAttachment', `<s0:GetAttachment>${__maXs('app', tipo)}${__maXs('trans_uuid', guid)}${__maXi('attach_id', a.id)}</s0:GetAttachment>`, 120000);
+                  const ax = __maDec((t1.match(/<(?:\w+:)?attach_xml[^>]*>([\s\S]*?)<\/(?:\w+:)?attach_xml>/) || [])[1] || t1);
+                  const dd = (ax.match(/<(?:\w+:)?Data(?:\s[^>]*)?>([\s\S]*?)<\/(?:\w+:)?Data>/) || [])[1] || '';
+                  const b64 = dd.replace(/&#x0*[dDaA];/g, '').replace(/[^A-Za-z0-9+/=]/g, '');
+                  if (b64.length < 8) { res.fallidos++; out.push({ ...a, error: 'sin datos' }); continue; }
+                  const buf = Buffer.from(b64, 'base64');
+                  const pdf = buf[0] === 0x25 && buf[1] === 0x50, jpg = buf[0] === 0xff && buf[1] === 0xd8, png = buf[0] === 0x89 && buf[1] === 0x50;
+                  const mime = pdf ? 'application/pdf' : jpg ? 'image/jpeg' : png ? 'image/png' : 'application/octet-stream';
+                  let nom = a.nombre.replace(/[^A-Za-z0-9._ -]/g, '_').slice(0, 120);
+                  if (a.ext && !nom.toLowerCase().endsWith('.' + a.ext.toLowerCase().replace(/^\./, ''))) nom += '.' + a.ext.replace(/^\./, '');
+                  const rb = `${base}${a.id}__${nom}`;
+                  await __maPut(rb, buf, mime);
+                  out.push({ id: a.id, nombre: a.nombre, ruta: rb, bytes: buf.length, mime, creado: a.creado });
+                  res.archivos++; res.bytes += buf.length;
+                } catch (e) {
+                  if (e instanceof __MaDenied) throw e;
+                  res.fallidos++; out.push({ ...a, error: String(e.message || e).slice(0, 200) });
+                }
+              }
+              if (res.pendiente) break;
+              if (lista.length) res.con_adjuntos++; else res.sin_adjuntos++;
+              const ij = { oficina: of, tipo, guid, numero, copiado: new Date().toISOString(), adjuntos: out };
+              if (out.length && !out.some((a) => a.error)) await __maAdjG1(of, guid, ij, res);
+              await __maPut(base + 'index.json', Buffer.from(JSON.stringify(ij)), 'application/json');
+            } catch (e) {
+              if (e instanceof __MaDenied && ++denegados <= 4) {
+                await cli.end(); await new Promise((r) => setTimeout(r, 10000)); await cli.start();
+                continue;
+              }
+              res.errores.push(`${numero}: ${String(e.message || e).slice(0, 200)}`);
+              if (res.errores.length >= 5) { res.pendiente = true; break; }
+            }
+          }
+        } finally { await cli.end(); }
+        return { jsonBody: res };
+      }
       if (body.accion === 'leer') {
         // Devuelve un blob (descomprimido si es .gz), recortado a 'max' caracteres (por defecto 1 MB).
         const b = __maCont().getBlockBlobClient(String(body.ruta || ''));
@@ -346,19 +461,22 @@ __appMA.http('magaya-archivo', {
         const txt = buf.toString('utf8'), max = Math.min(Number(body.max) || 1e6, 5e6);
         return { jsonBody: { ruta: body.ruta, largo: txt.length, texto: txt.slice(0, max) } };
       }
-      if (body.accion === 'cargar_pk') {
-        // Carga UNA página PK del archivo en Gloval One (proc del hilo Pickups, SQL 272). Idempotente.
+      if (body.accion === 'cargar' || body.accion === 'cargar_pk') {
+        // Carga UNA página del archivo en Gloval One con el proc del tipo (idempotentes, upsert por oficina+GUID).
+        const PROCS = { PK: 'dbo.job_pickup_importar_magaya_xml', SH: 'dbo.job_emb_importar_magaya_xml', IN: 'dbo.job_emb_cargos_importar_magaya_xml', BI: 'dbo.job_emb_cargos_importar_magaya_xml', CR: 'dbo.job_cr_items_importar_magaya_xml' };
+        const OFI = { CR: { US: 'USA' } }; // el proc de CR usa 'USA'
         const ruta = String(body.ruta || '');
-        if (!/^(US|EC|PA|PE)\/PK\/\d{4}\/[\d-]+_[\d-]+\/p\d{4}\.xml\.gz$/.test(ruta)) return { status: 400, jsonBody: { error: 'ruta inválida' } };
+        const m = ruta.match(/^(US|EC|PA|PE)\/([A-Z]{2})\/\d{4}\/[\d-]+_[\d-]+\/p\d{4}\.xml\.gz$/);
+        if (!m || !PROCS[m[2]] || (body.accion === 'cargar_pk' && m[2] !== 'PK')) return { status: 400, jsonBody: { error: 'ruta inválida o tipo sin cargador', tipos: Object.keys(PROCS) } };
         const b = __maCont().getBlockBlobClient(ruta);
         if (!(await b.exists())) return { status: 404, jsonBody: { error: 'no existe' } };
         const xml = __gunzipMA(await b.downloadToBuffer()).toString('utf8');
         const pool = await __poolSisMA();
         const r = await pool.request()
           .input('p_xml', __mssqlMA.NVarChar(__mssqlMA.MAX), xml)
-          .input('p_oficina', __mssqlMA.NVarChar(10), ruta.slice(0, 2))
-          .execute('dbo.job_pickup_importar_magaya_xml');
-        return { jsonBody: { ok: true, ruta, largo: xml.length, resultado: (r.recordset || [])[0] || null } };
+          .input('p_oficina', __mssqlMA.NVarChar(10), (OFI[m[2]] || {})[m[1]] || m[1])
+          .execute(PROCS[m[2]]);
+        return { jsonBody: { ok: true, ruta, proc: PROCS[m[2]], largo: xml.length, resultado: (r.recordset || [])[0] || null } };
       }
       if (body.accion === 'mover') {
         // Reposiciona el cursor de un tipo (p. ej. barrido final de los últimos meses tras el 31-dic).

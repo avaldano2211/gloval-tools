@@ -6,3 +6,8 @@ Reversa: PUBLICAR_API.txt -> deploy/api_cmm_vistas_14dic/api_cmm_vistas_14dic.zi
 - 15-dic 10:5xZ: api_magaya_archivo_cr_15dic.zip = cargos_15dic + CR en la accion cargar (dbo.job_cr_items_importar_magaya_xml, oficina US->USA). Reversa: PUBLICAR_API.txt -> deploy/api_magaya_archivo_15dic/api_magaya_archivo_cargos_15dic.zip
 - 15-dic 23:4xZ: api_magaya_archivo_ushora_15dic.zip = cr_15dic + USA usa la hora completa hasta 16-dic 04:00Z (QBO horario pausado, OK Andres en tarjeta). Reversa: PUBLICAR_API.txt -> deploy/api_magaya_archivo_15dic/api_magaya_archivo_cr_15dic.zip (igual a este pasado 04:00Z)
 - 16-dic 00:4xZ: api_magaya_archivo_adjuntos_16dic.zip = ushora_15dic + accion adjuntos (copia adjuntos SH a <OF>/_adjuntos/SH/<GUID>/). OK de Andres en tarjeta. Reversa: PUBLICAR_API.txt -> deploy/api_magaya_archivo_15dic/api_magaya_archivo_ushora_15dic.zip
+
+## 16-dic 01:0xZ: api_magaya_archivo_adjuntos2_16dic.zip
+= adjuntos_16dic + arreglo: GetAttachment sin access_key (como magaya.ts de bodega; con access_key devolvía sin datos),
+índices con fallas se rehacen, y enlace a Gloval One (SQL 300 dbo.job_emb_adjuntos_magaya: emb_adjuntos + copia a ops-documents/embarques/<carpeta>/mg-*).
+Reversa: apuntar PUBLICAR_API.txt a deploy/api_magaya_archivo_15dic/api_magaya_archivo_adjuntos_16dic.zip.
