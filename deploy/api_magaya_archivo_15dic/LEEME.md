@@ -11,3 +11,7 @@ Reversa: PUBLICAR_API.txt -> deploy/api_cmm_vistas_14dic/api_cmm_vistas_14dic.zi
 = adjuntos_16dic + arreglo: GetAttachment sin access_key (como magaya.ts de bodega; con access_key devolvía sin datos),
 índices con fallas se rehacen, y enlace a Gloval One (SQL 300 dbo.job_emb_adjuntos_magaya: emb_adjuntos + copia a ops-documents/embarques/<carpeta>/mg-*).
 Reversa: apuntar PUBLICAR_API.txt a deploy/api_magaya_archivo_15dic/api_magaya_archivo_adjuntos_16dic.zip.
+
+## 16-dic 02:5xZ: api_magaya_archivo_adjuntos3_16dic.zip
+= adjuntos2 + GetAttachment reintenta con access_key si no trae datos (Perú); devuelve muestra_sin_datos para diagnóstico.
+Reversa: apuntar PUBLICAR_API.txt a deploy/api_magaya_archivo_15dic/api_magaya_archivo_adjuntos2_16dic.zip.
