@@ -416,10 +416,20 @@ __appMA.http('magaya-archivo', {
               for (const a of lista) {
                 if (Date.now() > limite) { res.pendiente = true; break; }
                 try {
-                  const t1 = await cli.call('GetAttachment', `<s0:GetAttachment>${__maXs('app', tipo)}${__maXs('trans_uuid', guid)}${__maXi('attach_id', a.id)}</s0:GetAttachment>`, 120000);
-                  const ax = __maDec((t1.match(/<(?:\w+:)?attach_xml[^>]*>([\s\S]*?)<\/(?:\w+:)?attach_xml>/) || [])[1] || t1);
-                  const dd = (ax.match(/<(?:\w+:)?Data(?:\s[^>]*)?>([\s\S]*?)<\/(?:\w+:)?Data>/) || [])[1] || '';
-                  const b64 = dd.replace(/&#x0*[dDaA];/g, '').replace(/[^A-Za-z0-9+/=]/g, '');
+                  // Sin access_key (EC/PA/US). Si no trae datos (Perú), se reintenta con access_key y luego con el número.
+                  const pedir = async (cuerpo) => {
+                    const t1 = await cli.call('GetAttachment', `<s0:GetAttachment>${cuerpo}</s0:GetAttachment>`, 120000);
+                    const ax = __maDec((t1.match(/<(?:\w+:)?attach_xml[^>]*>([\s\S]*?)<\/(?:\w+:)?attach_xml>/) || [])[1] || t1);
+                    const dd = (ax.match(/<(?:\w+:)?Data(?:\s[^>]*)?>([\s\S]*?)<\/(?:\w+:)?Data>/) || [])[1] || '';
+                    return { b64: dd.replace(/&#x0*[dDaA];/g, '').replace(/[^A-Za-z0-9+/=]/g, ''), muestra: t1.slice(0, 300) };
+                  };
+                  let r1 = await pedir(`${__maXs('app', tipo)}${__maXs('trans_uuid', guid)}${__maXi('attach_id', a.id)}`);
+                  if (r1.b64.length < 8) {
+                    const r2 = await pedir(`${__maXi('access_key', cli.ak)}${__maXs('app', tipo)}${__maXs('trans_uuid', guid)}${__maXi('attach_id', a.id)}`);
+                    if (r2.b64.length >= 8) r1 = r2;
+                    else if (!res.muestra_sin_datos) res.muestra_sin_datos = r1.muestra + ' || ' + r2.muestra;
+                  }
+                  const b64 = r1.b64;
                   if (b64.length < 8) { res.fallidos++; out.push({ ...a, error: 'sin datos' }); continue; }
                   const buf = Buffer.from(b64, 'base64');
                   const pdf = buf[0] === 0x25 && buf[1] === 0x50, jpg = buf[0] === 0xff && buf[1] === 0xd8, png = buf[0] === 0x89 && buf[1] === 0x50;
