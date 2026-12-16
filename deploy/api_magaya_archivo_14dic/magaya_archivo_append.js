@@ -141,6 +141,34 @@ async function __maAsegurar() {
 async function __maPut(path, data, tipo) {
   await __maCont().getBlockBlobClient(path).uploadData(data, { blobHTTPHeaders: { blobContentType: tipo } });
 }
+// Enlaza los adjuntos de un documento Magaya con Gloval One (SQL 300: dbo.job_emb_adjuntos_magaya):
+// el proc ubica la house/carpeta por magaya_guid, registra emb_adjuntos y devuelve la ruta destino en ops-documents.
+async function __maAdjG1(of, guid, ij, res) {
+  if (ij.g1 || (SP_ADJ_G1.falta && Date.now() < SP_ADJ_G1.falta)) return;
+  try {
+    const lista = ij.adjuntos.filter((a) => a.ruta).map((a) => ({ id: String(a.id), nombre: a.nombre, origen: a.ruta, bytes: a.bytes, mime: a.mime }));
+    const pool = await __poolSisMA();
+    const r = await pool.request()
+      .input('p_oficina', __mssqlMA.NVarChar(10), of)
+      .input('p_guid', __mssqlMA.NVarChar(80), guid)
+      .input('p_json', __mssqlMA.NVarChar(__mssqlMA.MAX), JSON.stringify(lista))
+      .execute('dbo.job_emb_adjuntos_magaya');
+    const filas = r.recordset || [];
+    if (!filas.length) { res.g1_sin_embarque++; return; } // embarque aún no cargado en G1: se reintenta en la próxima pasada
+    const dest = __maSvc.getContainerClient('ops-documents');
+    for (const f of filas) {
+      const src = __maCont().getBlockBlobClient(f.origen);
+      const props = await src.getProperties();
+      await dest.getBlockBlobClient(f.ruta).uploadData(await src.downloadToBuffer(), { blobHTTPHeaders: { blobContentType: props.contentType || 'application/octet-stream' } });
+    }
+    ij.g1 = new Date().toISOString(); res.g1 += filas.length;
+  } catch (e) {
+    const msg = String(e.message || e).slice(0, 200);
+    if (/Could not find stored procedure|job_emb_adjuntos_magaya/i.test(msg)) SP_ADJ_G1.falta = Date.now() + 300000; // SQL 300 aún no aplicado
+    res.g1_error = msg;
+  }
+}
+const SP_ADJ_G1 = { falta: 0 };
 async function __maGetJson(path) {
   const b = __maCont().getBlockBlobClient(path);
   if (!(await b.exists())) return null;
@@ -354,7 +382,7 @@ __appMA.http('magaya-archivo', {
         const docs = new Map();
         const reD = new RegExp('<(\\w+) GUID="([^"]+)" Type="' + tipo + '"><CreatedOn>[^<]*</CreatedOn><Number>([^<]*)</Number>', 'g');
         let dm; while ((dm = reD.exec(xml)) !== null) if (!docs.has(dm[2])) docs.set(dm[2], __maDec(dm[3]));
-        const res = { ok: true, ruta, docs: docs.size, ya: 0, con_adjuntos: 0, sin_adjuntos: 0, archivos: 0, bytes: 0, fallidos: 0, errores: [], pendiente: false };
+        const res = { ok: true, ruta, docs: docs.size, ya: 0, con_adjuntos: 0, sin_adjuntos: 0, archivos: 0, bytes: 0, fallidos: 0, g1: 0, g1_sin_embarque: 0, g1_error: null, errores: [], pendiente: false };
         const cli = new __MaCliente(cfg.url, process.env[cfg.u], process.env[cfg.p]);
         await cli.start();
         let denegados = 0;
@@ -363,7 +391,15 @@ __appMA.http('magaya-archivo', {
             if (Date.now() > limite) { res.pendiente = true; break; }
             const base = `${of}/_adjuntos/${tipo}/${guid}/`;
             const idx = __maCont().getBlockBlobClient(base + 'index.json');
-            if (!body.forzar && (await idx.exists())) { res.ya++; continue; }
+            if (!body.forzar && (await idx.exists())) {
+              // Índice viejo con fallas (antes del arreglo de GetAttachment): se rehace. Si está bien, solo falta enlazar a Gloval One.
+              const ij = JSON.parse((await idx.downloadToBuffer()).toString('utf8'));
+              if (!(ij.adjuntos || []).some((a) => a.error)) {
+                res.ya++;
+                if (!ij.g1 && (ij.adjuntos || []).length) { await __maAdjG1(of, guid, ij, res); await __maPut(base + 'index.json', Buffer.from(JSON.stringify(ij)), 'application/json'); }
+                continue;
+              }
+            }
             try {
               const tl = await cli.call('GetAllAttachments', `<s0:GetAllAttachments>${__maXi('access_key', cli.ak)}${__maXi('flags', '0')}${__maXs('type', tipo)}${__maXs('number', numero)}</s0:GetAllAttachments>`, 60000);
               const lx = __maDec((tl.match(/<(?:\w+:)?attach_list_xml[^>]*>([\s\S]*?)<\/(?:\w+:)?attach_list_xml>/) || [])[1] || '');
@@ -380,7 +416,7 @@ __appMA.http('magaya-archivo', {
               for (const a of lista) {
                 if (Date.now() > limite) { res.pendiente = true; break; }
                 try {
-                  const t1 = await cli.call('GetAttachment', `<s0:GetAttachment>${__maXi('access_key', cli.ak)}${__maXs('app', tipo)}${__maXs('trans_uuid', guid)}${__maXi('attach_id', a.id)}</s0:GetAttachment>`, 120000);
+                  const t1 = await cli.call('GetAttachment', `<s0:GetAttachment>${__maXs('app', tipo)}${__maXs('trans_uuid', guid)}${__maXi('attach_id', a.id)}</s0:GetAttachment>`, 120000);
                   const ax = __maDec((t1.match(/<(?:\w+:)?attach_xml[^>]*>([\s\S]*?)<\/(?:\w+:)?attach_xml>/) || [])[1] || t1);
                   const dd = (ax.match(/<(?:\w+:)?Data(?:\s[^>]*)?>([\s\S]*?)<\/(?:\w+:)?Data>/) || [])[1] || '';
                   const b64 = dd.replace(/&#x0*[dDaA];/g, '').replace(/[^A-Za-z0-9+/=]/g, '');
@@ -401,7 +437,9 @@ __appMA.http('magaya-archivo', {
               }
               if (res.pendiente) break;
               if (lista.length) res.con_adjuntos++; else res.sin_adjuntos++;
-              await __maPut(base + 'index.json', Buffer.from(JSON.stringify({ oficina: of, tipo, guid, numero, copiado: new Date().toISOString(), adjuntos: out })), 'application/json');
+              const ij = { oficina: of, tipo, guid, numero, copiado: new Date().toISOString(), adjuntos: out };
+              if (out.length && !out.some((a) => a.error)) await __maAdjG1(of, guid, ij, res);
+              await __maPut(base + 'index.json', Buffer.from(JSON.stringify(ij)), 'application/json');
             } catch (e) {
               if (e instanceof __MaDenied && ++denegados <= 4) {
                 await cli.end(); await new Promise((r) => setTimeout(r, 10000)); await cli.start();
