@@ -15,3 +15,8 @@ Reversa: apuntar PUBLICAR_API.txt a deploy/api_magaya_archivo_15dic/api_magaya_a
 ## 16-dic 02:5xZ: api_magaya_archivo_adjuntos3_16dic.zip
 = adjuntos2 + GetAttachment reintenta con access_key si no trae datos (Perú); devuelve muestra_sin_datos para diagnóstico.
 Reversa: apuntar PUBLICAR_API.txt a deploy/api_magaya_archivo_15dic/api_magaya_archivo_adjuntos2_16dic.zip.
+
+## 16-dic ~23:00Z: api_pricing_correos_16dic (hilo Pricing Perú)
+- = adjuntos3_16dic + bloque al final de dist/index.js con 2 timers (pricing-correo-ofertas--cada-10-min, pricing-correo-cierres--lunes; SQL 324). Origen: gloval-tools arh1q8 179b988, carpeta deploy/api_pricing_correos_16dic/.
+- Verificado: solo cambia dist/index.js, prefijo idéntico al vivo, node --check e import OK.
+- Reversa: PUBLICAR_API.txt -> deploy/api_magaya_archivo_15dic/api_magaya_archivo_adjuntos3_16dic.zip
