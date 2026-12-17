@@ -1,0 +1,348 @@
+// ===== QBO-PERU (17-dic-2026): carga la contabilidad de Magaya Perú en QuickBooks Perú (espejo al centavo) =====
+// Se AGREGA al final de dist/index.js del zip VIVO (no reemplaza nada). Autocontenido (hilo "Migrar contabilidad de
+// Perú de Magaya a QuickBooks"). Lee dbo.qb_hist_magaya_raw (company='PE', lo llena n8n aEiLXCrSKHE3BBk1), crea en
+// QBO Perú (realm en Key Vault qbo-pe-realm-id) cada documento con los mismos soles por cuenta que Magaya.
+// Token: qbo-pe-access-token / qbo-pe-refresh-token (los guardó qbo-connect-finish); credenciales de la app = las de USA.
+// Estado (GUID Magaya -> Id QBO): contenedor blob "qbo-peru", estado/*.log (una línea JSON por clave, solo se agrega).
+// Timer qbo-peru--cada-10-min: solo trabaja si config.activo = true. Pausar: activo=false (POST accion config) o
+// agregar "qbo-peru--cada-10-min" a TIMERS_PAUSADOS. HTTP /api/qbo-peru con x-gloval-system-key.
+import { app as __appQP } from '@azure/functions';
+import { BlobServiceClient as __BSCQP, StorageSharedKeyCredential as __SKCQP } from '@azure/storage-blob';
+import __mssqlQP from 'mssql';
+
+const __QPC = { container: process.env.QBO_PERU_CONTAINER || 'qbo-peru', pref: 'qbo-pe-', timer: 'qbo-peru--cada-10-min' };
+
+// ---------------------------------------------------------------- SQL (pool principal del API: identidad administrada)
+async function __qpPool() { init_db(); return getPool(); }
+
+// ---------------------------------------------------------------- blob
+let __qpSvc = null, __qpListo = false;
+function __qpCont() {
+  if (!__qpSvc) {
+    const acc = process.env.AZURE_STORAGE_ACCOUNT, key = process.env.AZURE_STORAGE_KEY;
+    if (!acc || !key) throw new Error('qbo-peru: faltan AZURE_STORAGE_ACCOUNT / AZURE_STORAGE_KEY');
+    __qpSvc = new __BSCQP(`https://${acc}.blob.core.windows.net`, new __SKCQP(acc, key));
+  }
+  return __qpSvc.getContainerClient(__QPC.container);
+}
+async function __qpAsegurar() { if (__qpListo) return; await __qpCont().createIfNotExists(); __qpListo = true; }
+async function __qpLeerJson(path, def) {
+  const b = __qpCont().getBlockBlobClient(path);
+  if (!(await b.exists())) return def;
+  return JSON.parse((await b.downloadToBuffer()).toString('utf8'));
+}
+async function __qpEscribirJson(path, obj) {
+  const s = JSON.stringify(obj);
+  await __qpCont().getBlockBlobClient(path).upload(s, Buffer.byteLength(s), { blobHTTPHeaders: { blobContentType: 'application/json' } });
+}
+const __QP_CONFIG_DEF = { activo: false, cursor: '2023-04-01', hasta: '2026-12-31', ventanaDias: 7, minutos: 8, pendientes: [], horasNY: null };
+
+// Estado persistente: Map en memoria + append blob por corrida (se lee todo al empezar cada corrida).
+class __QpEstado {
+  constructor() { this.map = new Map(); this.buf = []; this.seg = null; this.bloques = 0; }
+  async cargar() {
+    this.map = new Map();
+    const c = __qpCont();
+    for await (const it of c.listBlobsFlat({ prefix: 'estado/' })) {
+      const txt = (await c.getBlobClient(it.name).downloadToBuffer()).toString('utf8');
+      for (const ln of txt.split('\n')) { if (!ln) continue; try { const [k, v] = JSON.parse(ln); this.map.set(k, v); } catch {} }
+    }
+  }
+  async nuevoSegmento() {
+    this.seg = __qpCont().getAppendBlobClient(`estado/seg-${new Date().toISOString().replace(/[:.]/g, '-')}.log`);
+    await this.seg.createIfNotExists(); this.bloques = 0;
+  }
+  async get(k) { return this.map.get(k); }
+  async put(k, v) {
+    this.map.set(k, v);
+    this.buf.push(JSON.stringify([k, v]) + '\n');
+    if (this.buf.length >= 10) await this.flush();
+  }
+  async flush() {
+    if (!this.buf.length) return;
+    if (!this.seg || this.bloques > 45000) await this.nuevoSegmento();
+    const s = this.buf.join(''); this.buf = [];
+    await this.seg.appendBlock(s, Buffer.byteLength(s)); this.bloques++;
+  }
+}
+
+// ---------------------------------------------------------------- token QBO Perú
+async function __qpConectar(forzar = false) {
+  init_client();
+  const env = (process.env.QBO_ENV ?? 'sandbox').toLowerCase();
+  const vault = String(process.env.QBO_KEYVAULT_URL || '').replace(/\/+$/, '');
+  if (!vault) throw new Error('qbo-peru: falta QBO_KEYVAULT_URL');
+  const pApp = `${process.env.QBO_KV_PREFIX ?? `qbo-${env}`}-`;
+  const p = __QPC.pref;
+  const realm = (await kvGet(vault, `${p}realm-id`))?.value;
+  if (!realm) throw new Error(`qbo-peru: falta ${p}realm-id (conectar QBO Perú en Finanzas → QuickBooks)`);
+  if (realm !== '9341458596192961') throw new Error(`qbo-peru: ${p}realm-id = ${realm}, no es QBO Perú`);
+  const base = env === 'sandbox' ? 'https://sandbox-quickbooks.api.intuit.com' : 'https://quickbooks.api.intuit.com';
+  const vigente = async () => {
+    const at = await kvGet(vault, `${p}access-token`);
+    const exp = Date.parse(at?.tags?.expires_at ?? '');
+    return at && Number.isFinite(exp) && exp - Date.now() > 5 * 6e4 ? at.value : null;
+  };
+  if (!forzar) { const t = await vigente(); if (t) return { realm, base, token: t }; }
+  const pool = await __qpPool();
+  const tx = new __mssqlQP.Transaction(pool);
+  await tx.begin();
+  try {
+    const lock = await new __mssqlQP.Request(tx).input('r', __mssqlQP.NVarChar(255), `qbo-token-${env}-${p}`)
+      .query("DECLARE @rc INT; EXEC @rc = sp_getapplock @Resource = @r, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 60000; SELECT @rc AS rc;");
+    if ((lock.recordset[0]?.rc ?? -1) < 0) throw new Error('qbo-peru: no se pudo tomar el bloqueo del token');
+    if (!forzar) { const t = await vigente(); if (t) { await tx.commit(); return { realm, base, token: t }; } }
+    const [cid, csec, rt] = await Promise.all([kvGet(vault, `${pApp}client-id`), kvGet(vault, `${pApp}client-secret`), kvGet(vault, `${p}refresh-token`)]);
+    if (!cid?.value || !csec?.value || !rt?.value) throw new Error(`qbo-peru: faltan claves (${pApp}client-id/secret o ${p}refresh-token)`);
+    const res = await fetch(TOKEN_URL, {
+      method: 'POST',
+      headers: { Authorization: `Basic ${Buffer.from(`${cid.value}:${csec.value}`).toString('base64')}`, 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+      body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: rt.value }),
+    });
+    if (!res.ok) throw new Error(`qbo-peru: refresh del token falló (HTTP ${res.status}). Si es invalid_grant hay que volver a conectar QBO Perú.`);
+    const tok = await res.json();
+    if (tok.refresh_token && tok.refresh_token !== rt.value) await kvSet(vault, `${p}refresh-token`, tok.refresh_token, { rotated_at: new Date().toISOString(), rotated_by: 'gloval-one-api-qbo-peru' });
+    await kvSet(vault, `${p}access-token`, tok.access_token, { expires_at: new Date(Date.now() + (tok.expires_in ?? 3600) * 1e3).toISOString(), by: 'gloval-one-api-qbo-peru' });
+    await tx.commit();
+    return { realm, base, token: tok.access_token };
+  } catch (e) { try { await tx.rollback(); } catch {} throw e; }
+}
+
+// ---------------------------------------------------------------- cliente QBO
+class __QpQbo {
+  constructor(conn) { this.c = conn; this.llamadas = 0; }
+  async http(method, path, params = {}, body) {
+    const qs = new URLSearchParams({ ...params, minorversion: '75' }).toString();
+    let refrescado = false;
+    for (let i = 0; i < 7; i++) {
+      this.llamadas++;
+      const res = await fetch(`${this.c.base}/v3/company/${this.c.realm}/${path}?${qs}`, {
+        method, headers: { Authorization: `Bearer ${this.c.token}`, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      if (res.ok) return res.json();
+      if (res.status === 401 && !refrescado) { refrescado = true; this.c = await __qpConectar(true); continue; }
+      if (res.status === 429 || res.status >= 500) { await new Promise((r) => setTimeout(r, Math.min(30000, 1000 * 2 ** i))); continue; }
+      const txt = (await res.text()).slice(0, 700);
+      throw new QpError('qbo_' + res.status, `${path}: ${txt}`);
+    }
+    throw new QpError('qbo_sin_respuesta', path);
+  }
+  async query(q) {
+    const out = [];
+    for (let pos = 1; ; pos += 1000) {
+      const j = await this.http('GET', 'query', { query: `${q} STARTPOSITION ${pos} MAXRESULTS 1000` });
+      const qr = j.QueryResponse || {};
+      const k = Object.keys(qr).find((x) => Array.isArray(qr[x]));
+      const rows = k ? qr[k] : [];
+      out.push(...rows);
+      if (rows.length < 1000) return out;
+    }
+  }
+  async create(tipo, payload, rid) {
+    const j = await this.http('POST', tipo.toLowerCase(), rid ? { requestid: rid } : {}, payload);
+    if (!j[tipo]) throw new QpError('qbo_respuesta', JSON.stringify(j).slice(0, 300));
+    return j[tipo];
+  }
+  async update(tipo, payload) { return this.create(tipo, payload, null); }
+  async reporte(nombre, params) { return this.http('GET', `reports/${nombre}`, params); }
+}
+
+// ---------------------------------------------------------------- mayor de Magaya por documento (para el cuadre)
+function __qpMayor(d, L) {
+  const out = [];
+  if (['Invoice', 'CreditMemo', 'Bill', 'BillCredit'].includes(d.rt)) {
+    const s = d.rt === 'Invoice' ? -1 : d.rt === 'CreditMemo' ? 1 : d.rt === 'Bill' ? 1 : -1;
+    for (const l of d.lines) { out.push([L.ck(l.acct), s * l.h]); if (l.taxH) out.push([L.ck(l.taxAcct), s * l.taxH]); }
+    out.push([L.ck(d.hdr), -s * d.th]);
+    return out;
+  }
+  let t = 0;
+  for (const x of L.asientoDe(d)) { out.push([x.num, x.h]); t += x.h; }
+  if (t && d.cur !== 'PEN') out.push(['N:exchange gains and losses', -t]);
+  return out;
+}
+
+async function __qpFilas(where, params) {
+  const pool = await __qpPool();
+  const rq = pool.request();
+  for (const [k, [t, v]] of Object.entries(params)) rq.input(k, t, v);
+  const r = await rq.query(`SELECT guid, tx_type, root_tag, number, CONVERT(varchar(10), range_day, 23) AS range_day, xml
+    FROM dbo.qb_hist_magaya_raw WHERE company = 'PE' AND ${where}`);
+  return r.recordset;
+}
+const __qpDia = (s, n) => new Date(Date.parse(s + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+
+// ---------------------------------------------------------------- una corrida
+let __qpCorriendo = false;
+async function __qpCorrer({ desde, hasta, limiteMs, avanzarCursor = false, log = console.log }) {
+  if (__qpCorriendo) return { ok: false, error: 'ya hay una corrida en esta instancia' };
+  __qpCorriendo = true;
+  const pool = await __qpPool();
+  const tx = new __mssqlQP.Transaction(pool);
+  await tx.begin();
+  try {
+    const lock = await new __mssqlQP.Request(tx).input('r', __mssqlQP.NVarChar(255), 'qbo-peru-cargador')
+      .query("DECLARE @rc INT; EXEC @rc = sp_getapplock @Resource = @r, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 0; SELECT @rc AS rc;");
+    if ((lock.recordset[0]?.rc ?? -1) < 0) { await tx.rollback(); return { ok: false, error: 'otra instancia está cargando' }; }
+    await __qpAsegurar();
+    const cfg = { ...__QP_CONFIG_DEF, ...(await __qpLeerJson('config.json', {})) };
+    const estado = new __QpEstado();
+    await estado.cargar();
+    const qbo = new __QpQbo(await __qpConectar());
+    const L = new QpCargador({ qbo, estado, log });
+    await L.cargarCatalogos();
+    if (!L.cuentas.has(QP_PUENTE_NUM)) {
+      const a = await qbo.create('Account', { Name: 'PUENTE TC MAGAYA (no usar)', AcctNum: QP_PUENTE_NUM, AccountType: 'Other Current Asset', AccountSubType: 'OtherCurrentAssets',
+        Description: 'Cuenta técnica de la carga Magaya Perú: lleva el tipo de cambio exacto de Magaya. Saldo siempre 0.' }, null);
+      L.cuentas.set(QP_PUENTE_NUM, { Id: a.Id, type: a.AccountType, cur: 'PEN', Name: a.Name, Active: true, SyncToken: a.SyncToken });
+    }
+    const t0 = Date.now();
+    const resumen = { inicio: new Date().toISOString(), ventanas: [], pendientesAntes: (cfg.pendientes || []).length };
+    // 1) pendientes de corridas anteriores (dependían de algo no cargado)
+    const pend = cfg.pendientes || [];
+    if (pend.length) {
+      const guids = [...new Set(pend)].slice(0, 2000);
+      const filas = [];
+      for (let i = 0; i < guids.length; i += 200) {
+        const lote = guids.slice(i, i + 200);
+        const ps = {}; lote.forEach((g, j) => { ps['g' + j] = [__mssqlQP.NVarChar(80), g]; });
+        filas.push(...(await __qpFilas(`guid IN (${lote.map((_, j) => '@g' + j).join(',')})`, ps)));
+      }
+      for (const r of qpOrdenar(filas)) await L.procesar(r);
+    }
+    // 2) ventanas nuevas
+    let d0 = desde || cfg.cursor;
+    const fin = hasta || cfg.hasta;
+    const esperas = new Set();
+    while (d0 <= fin && Date.now() - t0 < limiteMs) {
+      const d1 = __qpDia(d0, (cfg.ventanaDias || 7) - 1) > fin ? fin : __qpDia(d0, (cfg.ventanaDias || 7) - 1);
+      const filas = await __qpFilas('range_day >= @d AND range_day <= @h', { d: [__mssqlQP.VarChar(10), d0], h: [__mssqlQP.VarChar(10), d1] });
+      const orden = qpOrdenar(filas);
+      const antes = { ...L.res, errs: undefined, porTipo: undefined };
+      for (let pasada = 0; pasada < 3; pasada++) {
+        let nuevos = 0;
+        for (const r of orden) {
+          if (Date.now() - t0 > limiteMs + 120000) break;
+          const x = await L.procesar(r);
+          if (x === 'espera') esperas.add(r.guid); else { esperas.delete(r.guid); if (x !== 'ya') nuevos++; }
+        }
+        await estado.flush();
+        if (!nuevos) break;
+      }
+      L.res.esperas = 0;
+      resumen.ventanas.push({ desde: d0, hasta: d1, docs: filas.length, creados: L.res.creados - antes.creados, errores: L.res.errores - antes.errores });
+      d0 = __qpDia(d1, 1);
+      if (avanzarCursor) cfg.cursor = d0;
+    }
+    await estado.flush();
+    // pendientes: los que siguen esperando (de antes y de ahora)
+    const sigue = [];
+    for (const g of new Set([...pend, ...esperas])) if (!(await estado.get(`doc|${g}|`))) sigue.push(g);
+    if (avanzarCursor || pend.length || esperas.size) {
+      const cfg2 = { ...cfg, ...(await __qpLeerJson('config.json', {})), pendientes: sigue };
+      if (avanzarCursor) cfg2.cursor = cfg.cursor;
+      await __qpEscribirJson('config.json', cfg2);
+    }
+    resumen.fin = new Date().toISOString();
+    resumen.res = { ...L.res, errs: undefined };
+    resumen.pendientes = sigue.length;
+    resumen.llamadasQbo = qbo.llamadas;
+    resumen.errs = L.res.errs.slice(0, 200);
+    await __qpEscribirJson(`corridas/${resumen.inicio.replace(/[:.]/g, '-')}.json`, resumen);
+    await __qpEscribirJson('ultima.json', resumen);
+    await tx.commit();
+    return { ok: true, ...resumen };
+  } catch (e) {
+    try { await tx.rollback(); } catch {}
+    throw e;
+  } finally { __qpCorriendo = false; }
+}
+
+// Cuadre: movimiento en soles por cuenta según Magaya (documentos no anulados) y qué quedó cargado en QBO.
+async function __qpCuadre(desde, hasta) {
+  await __qpAsegurar();
+  const estado = new __QpEstado(); await estado.cargar();
+  const L = new QpCargador({ qbo: { query: async () => [], create: async () => ({}) }, estado });
+  L.cuentas = new Map(); L.curCuenta = () => 'PEN'; L.esAR = () => false; L.esAP = () => false;
+  const filas = await __qpFilas('range_day >= @d AND range_day <= @h', { d: [__mssqlQP.VarChar(10), desde], h: [__mssqlQP.VarChar(10), hasta] });
+  const mag = {}, cargado = {}; let docs = 0, anulados = 0, sinCargar = [], errores = [];
+  for (const r of filas) {
+    let d; try { d = qpParse(r); } catch (e) { errores.push({ guid: r.guid, e: String(e.message || e) }); continue; }
+    if (d.void) { anulados++; continue; }
+    docs++;
+    const hit = await estado.get(`doc|${d.guid}|`);
+    if (!hit) sinCargar.push({ guid: d.guid, rt: d.rt, num: d.number, dia: r.range_day });
+    try { for (const [k, h] of __qpMayor(d, L)) { mag[k] = (mag[k] || 0) + h; if (hit) cargado[k] = (cargado[k] || 0) + h; } }
+    catch (e) { errores.push({ guid: d.guid, rt: d.rt, num: d.number, e: String(e.message || e) }); }
+  }
+  return { desde, hasta, docs, anulados, sinCargar: sinCargar.length, sinCargarMuestra: sinCargar.slice(0, 100), errores: errores.slice(0, 100), magayaCentavos: mag, cargadoCentavos: cargado };
+}
+
+const __qpPausados = (process.env.TIMERS_PAUSADOS ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+if (process.env.FN_TIMERS_OFF !== '1' && !__qpPausados.includes(__QPC.timer)) {
+  __appQP.timer(__QPC.timer, {
+    schedule: '0 3-53/10 * * * *',
+    handler: async () => {
+      try {
+        await __qpAsegurar();
+        const cfg = { ...__QP_CONFIG_DEF, ...(await __qpLeerJson('config.json', {})) };
+        if (!cfg.activo) return;
+        if (cfg.cursor > cfg.hasta && !(cfg.pendientes || []).length) return;
+        const r = await __qpCorrer({ limiteMs: (cfg.minutos || 8) * 60000, avanzarCursor: true });
+        console.log('[qbo-peru]', JSON.stringify({ ...r, errs: undefined, ventanas: (r.ventanas || []).length }));
+      } catch (e) { console.log('[qbo-peru] error', String(e.message || e)); }
+    },
+  });
+}
+
+__appQP.http('qbo-peru', {
+  methods: ['GET', 'POST'], authLevel: 'anonymous', route: 'qbo-peru',
+  handler: async (req) => {
+    const k = process.env.FN_SYSTEM_KEY;
+    if (!k || req.headers.get('x-gloval-system-key') !== k) return { status: 401, jsonBody: { error: 'No autorizado' } };
+    try {
+      await __qpAsegurar();
+      const body = req.method === 'POST' ? await req.json().catch(() => ({})) : {};
+      const fecha = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
+      if (body.accion === 'config') {
+        const cfg = { ...__QP_CONFIG_DEF, ...(await __qpLeerJson('config.json', {})) };
+        for (const c of ['activo', 'cursor', 'hasta', 'ventanaDias', 'minutos', 'pendientes']) if (c in body) cfg[c] = body[c];
+        await __qpEscribirJson('config.json', cfg);
+        return { jsonBody: { ok: true, config: { ...cfg, pendientes: (cfg.pendientes || []).length } } };
+      }
+      if (body.accion === 'correr') {
+        // Corrida a pedido (prueba): una ventana de fechas, máx. ~3 min. No mueve el cursor del timer.
+        if (!fecha(body.desde) || !fecha(body.hasta)) return { status: 400, jsonBody: { error: 'desde, hasta (YYYY-MM-DD)' } };
+        const r = await __qpCorrer({ desde: body.desde, hasta: body.hasta, limiteMs: Math.min(Number(body.segundos) || 150, 180) * 1000 });
+        return { jsonBody: r };
+      }
+      if (body.accion === 'consulta') {
+        // Solo lectura en QBO Perú (select ... de la API de QBO)
+        const q = String(body.q || '');
+        if (!/^select /i.test(q)) return { status: 400, jsonBody: { error: 'solo select' } };
+        const qbo = new __QpQbo(await __qpConectar());
+        const rows = await qbo.query(q);
+        return { jsonBody: { n: rows.length, rows: rows.slice(0, Number(body.max) || 200) } };
+      }
+      if (body.accion === 'reporte') {
+        const qbo = new __QpQbo(await __qpConectar());
+        return { jsonBody: await qbo.reporte(String(body.nombre || 'TrialBalance').replace(/[^A-Za-z]/g, ''), body.params || {}) };
+      }
+      if (body.accion === 'cuadre') {
+        if (!fecha(body.desde) || !fecha(body.hasta)) return { status: 400, jsonBody: { error: 'desde, hasta' } };
+        return { jsonBody: await __qpCuadre(body.desde, body.hasta) };
+      }
+      if (body.accion === 'estado_clave') {
+        const estado = new __QpEstado(); await estado.cargar();
+        const ks = (body.claves || []).slice(0, 500);
+        return { jsonBody: { total: estado.map.size, valores: Object.fromEntries(ks.map((x) => [x, estado.map.get(x) ?? null])) } };
+      }
+      const cfg = { ...__QP_CONFIG_DEF, ...(await __qpLeerJson('config.json', {})) };
+      return { jsonBody: { config: { ...cfg, pendientes: (cfg.pendientes || []).length }, ultima: await __qpLeerJson('ultima.json', null) } };
+    } catch (e) {
+      return { status: 500, jsonBody: { error: String(e.message || e).slice(0, 800) } };
+    }
+  },
+});
+// ===== fin QBO-PERU =====
