@@ -488,6 +488,36 @@ __appMA.http('magaya-archivo', {
           .execute(PROCS[m[2]]);
         return { jsonBody: { ok: true, ruta, proc: PROCS[m[2]], largo: xml.length, resultado: (r.recordset || [])[0] || null } };
       }
+      if (body.accion === 'transaccion') {
+        // Pide documentos sueltos por número (GetTransaction) para ver si existen; guarda el XML crudo en <OF>/<TIPO>/_sueltos/<numero>.xml.gz.
+        const of = String(body.oficina || ''), tipo = String(body.tipo || '');
+        const nums = (Array.isArray(body.numeros) ? body.numeros : []).map(String).slice(0, 60);
+        if (!__MA.oficinas[of] || !/^[A-Z]{2}$/.test(tipo) || !nums.length) return { status: 400, jsonBody: { error: 'oficina, tipo, numeros[]' } };
+        const cfg = __MA.oficinas[of];
+        const cli = new __MaCliente(cfg.url, process.env[cfg.u], process.env[cfg.p]);
+        await cli.start();
+        const res = [];
+        try {
+          for (const n of nums) {
+            try {
+              const t = await cli.call('GetTransaction', `<s0:GetTransaction>${__maXi('access_key', cli.ak)}${__maXs('type', tipo)}${__maXi('flags', '0')}${__maXs('number', n)}</s0:GetTransaction>`, 60000);
+              const rc = ((t.match(/<(?:\w+:)?return[^>]*>([^<]*)</) || [])[1] || '').trim();
+              const m = t.match(/<(?:\w+:)?trans_xml[^>]*>([\s\S]*?)<\/(?:\w+:)?trans_xml>/);
+              const xml = m ? __maDec(m[1]) : '';
+              const d = { numero: n, rc, largo: xml.length };
+              if (xml) {
+                d.guid = (xml.match(/GUID="([^"]+)"/) || [])[1] || null;
+                d.creado = (xml.match(/<CreatedOn>([^<]*)</) || [])[1] || null;
+                d.estado = (xml.match(/<Status>([^<]*)</) || [])[1] || null;
+                d.ruta = `${of}/${tipo}/_sueltos/${n}.xml.gz`;
+                await __maPut(d.ruta, __gzipMA(Buffer.from(xml, 'utf8')), 'application/gzip');
+              }
+              res.push(d);
+            } catch (e) { res.push({ numero: n, error: String(e.message || e).slice(0, 160) }); }
+          }
+        } finally { await cli.end(); }
+        return { jsonBody: { ok: true, oficina: of, tipo, resultados: res } };
+      }
       if (body.accion === 'mover') {
         // Reposiciona el cursor de un tipo (p. ej. barrido final de los últimos meses tras el 31-dic).
         const of = String(body.oficina || ''), tipo = String(body.tipo || '');
