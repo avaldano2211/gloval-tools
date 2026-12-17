@@ -24,3 +24,10 @@
 - Acción {accion:"comparar", hasta}: balance de comprobación de QBO por número Magaya vs mayor de Magaya (cargado y total).
 - Cuadre por FECHA del documento (no por ventana de extracción).
 - Reversa: PUBLICAR_API.txt -> deploy/api_qbo_peru_carga_17dic/api_qbo_peru_carga4_17dic.zip
+
+## carga6 (17-dic 03:5xZ)
+- Arreglo de raíz de la CxC: la CxC de sistema de QBO de cada moneda (Id 582 USD, Id 224 PEN) pasa a llevar el número
+  Magaya principal (121200002 / 121300001) y las cuentas que tenían ese número pasan a 1211 / 1213 (acción "cuenta").
+  Las líneas de asientos ya cargados se mueven con la acción "mover_je" {de, a}. La reclasificación por documento queda
+  solo para facturas cuya CxC Magaya no es la principal (p. ej. relacionadas 131200002, anticipos), con el cliente en cada línea.
+- Reversa: PUBLICAR_API.txt -> carga5 (o carga4); cuentas: reversa/cuenta-*.json en el blob qbo-peru.

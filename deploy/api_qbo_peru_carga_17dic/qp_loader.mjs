@@ -15,7 +15,7 @@ const QP_NO_DEPOSITADOS = 'N:undeposited funds';
 const QP_DIFCAMBIO = 'N:exchange gains and losses'; // cuenta de sistema de Magaya (sin número)
 // QBO no respeta ARAccountRef en facturas, notas de crédito y cobros: los manda a su CxC por defecto de la moneda.
 // Para que cada cuenta quede igual a Magaya, se reclasifica con un asiento (misma moneda, mismo cliente).
-export const QP_CXC_DEFECTO = { USD: '1211', PEN: '1213' };
+export const QP_CXC_DEFECTO = { USD: '582', PEN: '224' }; // Id QBO de la CxC de sistema de cada moneda
 const QP_FX_QBO = 'N:qbo ganancias o perdidas de cambio'; // cuenta de sistema de QBO (multimoneda)
 
 const __m = (c) => Number((c / 100).toFixed(2));
@@ -241,8 +241,9 @@ export class QpCargador {
     const st = await this.estado.get(k);
     if (!st || st.rc || !['Invoice', 'CreditMemo', 'Payment'].includes(st.t)) return null;
     const mag = this.ck(d.hdr);
-    const def = QP_CXC_DEFECTO[d.cur];
-    if (!mag || !def || mag === def || !this.esAR(mag) || this.curCuenta(mag) !== this.curCuenta(def)) { await this.estado.put(k, { ...st, rc: 'no' }); return null; }
+    const defId = QP_CXC_DEFECTO[d.cur];
+    let def = null; for (const [kk, a] of this.cuentas) if (a.Id === defId && /^\d/.test(kk)) { def = kk; break; }
+    if (!mag || !def || !this.esAR(mag) || this.cuenta(mag).Id === defId || this.curCuenta(mag) !== this.curCuenta(def)) { await this.estado.put(k, { ...st, rc: 'no' }); return null; }
     let P;
     if (st.t === 'Payment') {
       // el cobro descargó la CxC por defecto por d.th (alivio exacto): se devuelve a la por defecto y se descarga la de Magaya

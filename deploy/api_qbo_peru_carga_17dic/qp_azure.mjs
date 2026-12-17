@@ -405,6 +405,39 @@ __appQP.http('qbo-peru', {
         const max = Math.min(Number(body.maxXml) || 6000, 60000);
         return { jsonBody: filas.map((r) => { let d = null; try { d = qpParse(r); } catch (e) { d = { error: String(e.message || e) }; } return { guid: r.guid, tx_type: r.tx_type, number: r.number, range_day: r.range_day, d, xml: String(r.xml || '').slice(0, max) }; }) };
       }
+      if (body.accion === 'cuenta') {
+        // Actualización parcial de una cuenta QBO Perú (número, nombre, padre, descripción). Guarda la versión anterior en el blob.
+        const qbo = new __QpQbo(await __qpConectar());
+        const q = await qbo.query(`select * from Account where Id = '${String(body.id).replace(/\D/g, '')}'`);
+        if (!q.length) return { status: 404, jsonBody: { error: 'no existe' } };
+        await __qpEscribirJson(`reversa/cuenta-${q[0].Id}-${Date.now()}.json`, q[0]);
+        const p = { Id: q[0].Id, SyncToken: q[0].SyncToken, sparse: true, Name: body.Name ?? q[0].Name };
+        for (const c of ['AcctNum', 'Description']) if (c in body) p[c] = body[c];
+        if ('ParentId' in body) { if (body.ParentId) { p.SubAccount = true; p.ParentRef = { value: String(body.ParentId) }; } else p.SubAccount = false; }
+        return { jsonBody: { antes: { Id: q[0].Id, AcctNum: q[0].AcctNum, Name: q[0].Name, ParentRef: q[0].ParentRef || null }, despues: await qbo.update('Account', p) } };
+      }
+      if (body.accion === 'mover_je') {
+        // Mueve las líneas de asientos (JournalEntry) de la cuenta "de" a la cuenta "a" (Id QBO), un lote por llamada.
+        const qbo = new __QpQbo(await __qpConectar());
+        const de = String(body.de), a = String(body.a), max = Math.min(Number(body.max) || 150, 400);
+        const rep = await qbo.reporte('GeneralLedger', { account: de, start_date: body.desde || '2020-01-01', end_date: body.hasta || '2027-12-31', columns: 'txn_type,doc_num', accounting_method: 'Accrual' });
+        const ids = new Set();
+        const rec = (rows) => { for (const r of rows || []) { if (r.Rows) rec(r.Rows.Row); if (r.type === 'Data' && r.ColData) { const c = r.ColData[0]; if (c.id && /Journal|diario/i.test(c.value || '')) ids.add(c.id); } } };
+        rec(rep?.Rows?.Row);
+        const hechos = [], errs = [];
+        for (const id of [...ids].slice(0, max)) {
+          try {
+            const je = (await qbo.query(`select * from JournalEntry where Id = '${id}'`))[0];
+            if (!je) continue;
+            let n = 0;
+            for (const l of je.Line || []) if (l.JournalEntryLineDetail?.AccountRef?.value === de) { l.JournalEntryLineDetail.AccountRef = { value: a }; n++; }
+            if (!n) continue;
+            await qbo.update('JournalEntry', je);
+            hechos.push(id);
+          } catch (e) { errs.push({ id, e: String(e.message || e).slice(0, 300) }); }
+        }
+        return { jsonBody: { encontrados: ids.size, movidos: hechos.length, errs: errs.slice(0, 20) } };
+      }
       if (body.accion === 'comparar') {
         if (!fecha(body.hasta)) return { status: 400, jsonBody: { error: 'hasta (YYYY-MM-DD)' } };
         return { jsonBody: await __qpComparar(body.hasta) };

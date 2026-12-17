@@ -213,7 +213,7 @@ const QP_NO_DEPOSITADOS = 'N:undeposited funds';
 const QP_DIFCAMBIO = 'N:exchange gains and losses'; // cuenta de sistema de Magaya (sin número)
 // QBO no respeta ARAccountRef en facturas, notas de crédito y cobros: los manda a su CxC por defecto de la moneda.
 // Para que cada cuenta quede igual a Magaya, se reclasifica con un asiento (misma moneda, mismo cliente).
-const QP_CXC_DEFECTO = { USD: '1211', PEN: '1213' };
+const QP_CXC_DEFECTO = { USD: '582', PEN: '224' }; // Id QBO de la CxC de sistema de cada moneda
 const QP_FX_QBO = 'N:qbo ganancias o perdidas de cambio'; // cuenta de sistema de QBO (multimoneda)
 
 const __m = (c) => Number((c / 100).toFixed(2));
@@ -439,8 +439,9 @@ class QpCargador {
     const st = await this.estado.get(k);
     if (!st || st.rc || !['Invoice', 'CreditMemo', 'Payment'].includes(st.t)) return null;
     const mag = this.ck(d.hdr);
-    const def = QP_CXC_DEFECTO[d.cur];
-    if (!mag || !def || mag === def || !this.esAR(mag) || this.curCuenta(mag) !== this.curCuenta(def)) { await this.estado.put(k, { ...st, rc: 'no' }); return null; }
+    const defId = QP_CXC_DEFECTO[d.cur];
+    let def = null; for (const [kk, a] of this.cuentas) if (a.Id === defId && /^\d/.test(kk)) { def = kk; break; }
+    if (!mag || !def || !this.esAR(mag) || this.cuenta(mag).Id === defId || this.curCuenta(mag) !== this.curCuenta(def)) { await this.estado.put(k, { ...st, rc: 'no' }); return null; }
     let P;
     if (st.t === 'Payment') {
       // el cobro descargó la CxC por defecto por d.th (alivio exacto): se devuelve a la por defecto y se descarga la de Magaya
@@ -1146,6 +1147,39 @@ __appQP.http('qbo-peru', {
         const filas = gs.length ? await __qpFilas(`guid IN (${gs.map((_, j) => '@g' + j).join(',')})`, ps) : [];
         const max = Math.min(Number(body.maxXml) || 6000, 60000);
         return { jsonBody: filas.map((r) => { let d = null; try { d = qpParse(r); } catch (e) { d = { error: String(e.message || e) }; } return { guid: r.guid, tx_type: r.tx_type, number: r.number, range_day: r.range_day, d, xml: String(r.xml || '').slice(0, max) }; }) };
+      }
+      if (body.accion === 'cuenta') {
+        // Actualización parcial de una cuenta QBO Perú (número, nombre, padre, descripción). Guarda la versión anterior en el blob.
+        const qbo = new __QpQbo(await __qpConectar());
+        const q = await qbo.query(`select * from Account where Id = '${String(body.id).replace(/\D/g, '')}'`);
+        if (!q.length) return { status: 404, jsonBody: { error: 'no existe' } };
+        await __qpEscribirJson(`reversa/cuenta-${q[0].Id}-${Date.now()}.json`, q[0]);
+        const p = { Id: q[0].Id, SyncToken: q[0].SyncToken, sparse: true, Name: body.Name ?? q[0].Name };
+        for (const c of ['AcctNum', 'Description']) if (c in body) p[c] = body[c];
+        if ('ParentId' in body) { if (body.ParentId) { p.SubAccount = true; p.ParentRef = { value: String(body.ParentId) }; } else p.SubAccount = false; }
+        return { jsonBody: { antes: { Id: q[0].Id, AcctNum: q[0].AcctNum, Name: q[0].Name, ParentRef: q[0].ParentRef || null }, despues: await qbo.update('Account', p) } };
+      }
+      if (body.accion === 'mover_je') {
+        // Mueve las líneas de asientos (JournalEntry) de la cuenta "de" a la cuenta "a" (Id QBO), un lote por llamada.
+        const qbo = new __QpQbo(await __qpConectar());
+        const de = String(body.de), a = String(body.a), max = Math.min(Number(body.max) || 150, 400);
+        const rep = await qbo.reporte('GeneralLedger', { account: de, start_date: body.desde || '2020-01-01', end_date: body.hasta || '2027-12-31', columns: 'txn_type,doc_num', accounting_method: 'Accrual' });
+        const ids = new Set();
+        const rec = (rows) => { for (const r of rows || []) { if (r.Rows) rec(r.Rows.Row); if (r.type === 'Data' && r.ColData) { const c = r.ColData[0]; if (c.id && /Journal|diario/i.test(c.value || '')) ids.add(c.id); } } };
+        rec(rep?.Rows?.Row);
+        const hechos = [], errs = [];
+        for (const id of [...ids].slice(0, max)) {
+          try {
+            const je = (await qbo.query(`select * from JournalEntry where Id = '${id}'`))[0];
+            if (!je) continue;
+            let n = 0;
+            for (const l of je.Line || []) if (l.JournalEntryLineDetail?.AccountRef?.value === de) { l.JournalEntryLineDetail.AccountRef = { value: a }; n++; }
+            if (!n) continue;
+            await qbo.update('JournalEntry', je);
+            hechos.push(id);
+          } catch (e) { errs.push({ id, e: String(e.message || e).slice(0, 300) }); }
+        }
+        return { jsonBody: { encontrados: ids.size, movidos: hechos.length, errs: errs.slice(0, 20) } };
       }
       if (body.accion === 'comparar') {
         if (!fecha(body.hasta)) return { status: 400, jsonBody: { error: 'hasta (YYYY-MM-DD)' } };
