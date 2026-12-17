@@ -102,3 +102,11 @@
   rehace el RC (forzado) con el importe real del mayor (L.pagoHome). Resumen: rcPagosDescuadre.
 - Reversa: publicar deploy/api_magaya_dia_17dic/api_carga14_magaya_dia_17dic.zip.
 - carga15b = carga15 + MAGAYA-ARCHIVO de siuela 4efccd3 (acción diag_adjunto, pedido del hilo Copiar Magaya). ESTE es el que se publica.
+
+## carga16b (17-dic, armado, SIN publicar)
+- Base: carga15b (vivo 54e67aa). Cambia el bloque QBO-PERU y el MAGAYA-ARCHIVO pasa a siuela 27262ea (arreglo adjuntos PE, hilo Copiar Magaya).
+- Problema: documentos que fallaron en versiones anteriores nunca se reintentaban (solo los enlace_pendiente). Ej.: factura
+  F001-7710 (2024-01-07) y bill F103-864794 (2023-10-01) no están en QBO; sus cobros/cheques quedan en pendientes para siempre.
+- Arreglo: paso 1b "barrido": GUID de Magaya PE con range_day < cursor que no estén en estado (ni anulados ni pendientes)
+  se procesan, hasta 1/4 del tiempo de la corrida. Anulados quedan marcados (anulado|guid|). Resumen: barrido{faltan,hechos,errores}.
+- Reversa: publicar api_qbo_peru_carga15b_17dic.zip.
