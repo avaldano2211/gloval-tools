@@ -419,7 +419,7 @@ __appMA.http('magaya-archivo', {
                 const val = (t) => ((bl.match(new RegExp('<' + t + '>([^<]*)</' + t + '>')) || [])[1] || '');
                 const id = (at.match(/Identifier="([^"]+)"/) || [])[1] || (at.match(/\bId="([^"]+)"/) || [])[1] || val('Identifier') || val('Id');
                 const nombre = (at.match(/Name="([^"]+)"/) || [])[1] || val('Name') || val('FileName') || ('adjunto-' + id);
-                if (id) lista.push({ id, nombre: __maDec(nombre), ext: val('Extension'), creado: val('CreatedOn') });
+                if (id) lista.push({ id, nombre: __maDec(nombre), ext: val('Extension'), creado: val('CreatedOn'), owner: val('OwnerGUID') });
               }
               const out = [];
               for (const a of lista) {
@@ -432,7 +432,8 @@ __appMA.http('magaya-archivo', {
                     const dd = (ax.match(/<(?:\w+:)?Data(?:\s[^>]*)?>([\s\S]*?)<\/(?:\w+:)?Data>/) || [])[1] || '';
                     return { b64: dd.replace(/&#x0*[dDaA];/g, '').replace(/[^A-Za-z0-9+/=]/g, ''), muestra: t1.slice(0, 300) };
                   };
-                  let r1 = await pedir(`${__maXs('app', tipo)}${__maXs('trans_uuid', guid)}${__maXi('attach_id', a.id)}`);
+                  // 17-dic: en Perú el adjunto cuelga de OwnerGUID (distinto del GUID del documento); con el GUID del documento Magaya devuelve attach_xml nil.
+                  let r1 = await pedir(`${__maXs('app', tipo)}${__maXs('trans_uuid', a.owner || guid)}${__maXi('attach_id', a.id)}`);
                   if (r1.b64.length < 8) {
                     const r2 = await pedir(`${__maXi('access_key', cli.ak)}${__maXs('app', tipo)}${__maXs('trans_uuid', guid)}${__maXi('attach_id', a.id)}`);
                     if (r2.b64.length >= 8) r1 = r2;
