@@ -527,6 +527,34 @@ __appMA.http('magaya-archivo', {
         } finally { await cli.end(); }
         return { jsonBody: { ok: true, oficina: of, tipo, resultados: res } };
       }
+      if (body.accion === 'diag_adjunto') {
+        // Diagnóstico de adjuntos (Perú no entrega Data): respuestas crudas de variantes + parte del WSDL.
+        const of = String(body.oficina || ''), tipo = String(body.tipo || 'SH'), numero = String(body.numero || ''), guid = String(body.guid || ''), id = String(body.id || '');
+        if (!__MA.oficinas[of] || !numero || !guid) return { status: 400, jsonBody: { error: 'oficina, numero, guid[, id]' } };
+        const cfg = __MA.oficinas[of];
+        const out = {};
+        try {
+          const w = await fetch(cfg.url.replace(/\/?$/, '') + '?wsdl', { signal: AbortSignal.timeout(30000) }).then((r) => r.text());
+          out.wsdl_largo = w.length;
+          out.wsdl_attach = (w.match(/<(?:\w+:)?message[^>]*name="GetAttachment[\s\S]*?<\/(?:\w+:)?message>/g) || []).join('\n').slice(0, 3000);
+          out.wsdl_allattach = (w.match(/<(?:\w+:)?message[^>]*name="GetAllAttachments[\s\S]*?<\/(?:\w+:)?message>/g) || []).join('\n').slice(0, 2000);
+        } catch (e) { out.wsdl_error = String(e.message || e).slice(0, 200); }
+        const cli = new __MaCliente(cfg.url, process.env[cfg.u], process.env[cfg.p]);
+        await cli.start();
+        try {
+          const prueba = async (nombre, accion, cuerpo) => {
+            try { const t = await cli.call(accion, `<s0:${accion}>${cuerpo}</s0:${accion}>`, 120000); out[nombre] = { largo: t.length, inicio: t.slice(0, 1500), fin: t.length > 1500 ? t.slice(-500) : '' }; }
+            catch (e) { out[nombre] = { error: String(e.message || e).slice(0, 500) }; }
+          };
+          for (const fl of ['0', '1', '2']) await prueba('all_flags_' + fl, 'GetAllAttachments', `${__maXi('access_key', cli.ak)}${__maXi('flags', fl)}${__maXs('type', tipo)}${__maXs('number', numero)}`);
+          if (id) {
+            await prueba('get_sin_ak', 'GetAttachment', `${__maXs('app', tipo)}${__maXs('trans_uuid', guid)}${__maXi('attach_id', id)}`);
+            await prueba('get_con_ak', 'GetAttachment', `${__maXi('access_key', cli.ak)}${__maXs('app', tipo)}${__maXs('trans_uuid', guid)}${__maXi('attach_id', id)}`);
+            await prueba('get_guid_llaves', 'GetAttachment', `${__maXs('app', tipo)}${__maXs('trans_uuid', '{' + guid + '}')}${__maXi('attach_id', id)}`);
+          }
+        } finally { await cli.end(); }
+        return { jsonBody: out };
+      }
       if (body.accion === 'dia') {
         // Oficinas que copian también de día: {oficinas:["PE"]}; [] lo apaga.
         const ofs = (Array.isArray(body.oficinas) ? body.oficinas : []).map(String).filter((o) => ['EC', 'PA', 'PE'].includes(o));
