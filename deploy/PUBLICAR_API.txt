@@ -1,1 +1,1 @@
-deploy/api_qbo_peru_carga_17dic/api_qbo_peru_carga7_17dic.zip
+deploy/api_magaya_transaccion_17dic/api_magaya_transaccion_17dic.zip
