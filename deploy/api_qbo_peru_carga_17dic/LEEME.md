@@ -31,3 +31,9 @@
   Las líneas de asientos ya cargados se mueven con la acción "mover_je" {de, a}. La reclasificación por documento queda
   solo para facturas cuya CxC Magaya no es la principal (p. ej. relacionadas 131200002, anticipos), con el cliente en cada línea.
 - Reversa: PUBLICAR_API.txt -> carga5 (o carga4); cuentas: reversa/cuenta-*.json en el blob qbo-peru.
+
+## carga7 (17-dic ~04:1xZ)
+- Reclasificación de CxC: la consulta del total en soles usa `select *` (QBO no deja pedir HomeTotalAmt en el SELECT; daba error 4001 y dejaba 586 documentos sin reclasificar, p. ej. CxC relacionadas 131200002).
+- Asientos con número repetido: dos candidatos más con el rol (`num6-guid8-rol`, `guid14-rol`); el cheque 41 (a693eefb) chocaba con su propia otra parte.
+- `comparar`: las filas del TrialBalance de QBO no traen type 'Data'; ahora se leen por ColData[0].id.
+- Reversa: PUBLICAR_API.txt → deploy/api_qbo_peru_carga_17dic/api_qbo_peru_carga6_17dic.zip

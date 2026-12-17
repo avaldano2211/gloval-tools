@@ -319,7 +319,7 @@ async function __qpComparar(hasta) {
   const num = (v) => Math.round(Number(String(v || '0').replace(/,/g, '')) * 100) || 0;
   const recorrer = (rows) => { for (const r of rows || []) {
     if (r.Rows) recorrer(r.Rows.Row);
-    if (r.type === 'Data' && r.ColData) { const c = r.ColData; const k = idKey.get(String(c[0].id)) || ('QBO:' + c[0].id + ' ' + c[0].value); q[k] = (q[k] || 0) + num(c[1].value) - num(c[2].value); if (!idKey.has(String(c[0].id))) sinMapa.push(c[0].value); }
+    if (r.ColData && r.ColData[0] && r.ColData[0].id) { const c = r.ColData; const k = idKey.get(String(c[0].id)) || ('QBO:' + c[0].id + ' ' + c[0].value); q[k] = (q[k] || 0) + num(c[1].value) - num(c[2].value); if (!idKey.has(String(c[0].id))) sinMapa.push(c[0].value); }
   } };
   recorrer(rep?.Rows?.Row);
   const Lm = new QpCargador({ qbo: { query: async () => [], create: async () => ({}) }, estado });

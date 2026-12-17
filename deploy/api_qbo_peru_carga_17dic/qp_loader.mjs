@@ -251,7 +251,7 @@ export class QpCargador {
     } else {
       let ht = st.ht;
       if (ht == null) {
-        const q = await this.qbo.query(`select Id, HomeTotalAmt, TotalAmt from ${st.t} where Id = '${st.id}'`);
+        const q = await this.qbo.query(`select * from ${st.t} where Id = '${st.id}'`);
         ht = q.length ? Math.round(Number(q[0].HomeTotalAmt ?? q[0].TotalAmt) * 100) : null;
         if (ht == null) throw new QpError('rc_sin_doc', `${st.t} ${st.id} no se encontró en QBO`);
       }
@@ -469,7 +469,7 @@ export class QpCargador {
         // Números repetidos en Magaya (p. ej. cheques de distintos bancos con el mismo número): se prueba el número,
         // luego número-<rol> y al final número-<guid>. Si una parte creada antes y no guardada lleva nuestra marca
         // (MAGAYA-PE:<guid>#<rol>), se reutiliza.
-        const cands = [num, __docnum(`${d.number}-${rol || 'S'}`), __docnum(`${String(d.number).slice(0, 12)}-${d.guid.replace(/-/g, '').slice(0, 8)}`)];
+        const cands = [num, __docnum(`${d.number}-${rol || 'S'}`), __docnum(`${String(d.number).slice(0, 12)}-${d.guid.replace(/-/g, '').slice(0, 8)}`), __docnum(`${String(d.number).slice(0, 6)}-${d.guid.replace(/-/g, '').slice(0, 8)}-${rol || 'S'}`), __docnum(`${d.guid.replace(/-/g, '').slice(0, 14)}-${rol || 'S'}`)];
         p.DocNumber = cands[cands.length - 1];
         for (const c of cands) {
           const ex = await this.qbo.query(`select Id, PrivateNote from JournalEntry where DocNumber = '${c.replace(/'/g, "\\'")}'`);
