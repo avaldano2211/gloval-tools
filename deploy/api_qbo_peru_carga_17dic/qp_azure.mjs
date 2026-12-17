@@ -276,7 +276,7 @@ async function __qpCuadre(desde, hasta) {
     try { for (const [k, h] of __qpMayor(d, L)) { mag[k] = (mag[k] || 0) + h; if (hit) cargado[k] = (cargado[k] || 0) + h; } }
     catch (e) { errores.push({ guid: d.guid, rt: d.rt, num: d.number, e: String(e.message || e) }); }
   }
-  return { desde, hasta, docs, anulados, sinCargar: sinCargar.length, sinCargarMuestra: sinCargar.slice(0, 100), errores: errores.slice(0, 100), magayaCentavos: mag, cargadoCentavos: cargado };
+  return { desde, hasta, docs, anulados, sinCargar: sinCargar.length, sinCargarMuestra: sinCargar.slice(0, 15), errores: errores.slice(0, 40), magayaCentavos: mag, cargadoCentavos: cargado };
 }
 
 const __qpPausados = (process.env.TIMERS_PAUSADOS ?? '').split(',').map((x) => x.trim()).filter(Boolean);
