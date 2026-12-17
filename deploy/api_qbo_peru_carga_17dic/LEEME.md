@@ -101,3 +101,4 @@
 - Arreglo: el paso 0 pide el mayor de la CxC de sistema con importe (subt_nat_home_amount); si cobro + sus RC no dan 0,
   rehace el RC (forzado) con el importe real del mayor (L.pagoHome). Resumen: rcPagosDescuadre.
 - Reversa: publicar deploy/api_magaya_dia_17dic/api_carga14_magaya_dia_17dic.zip.
+- carga15b = carga15 + MAGAYA-ARCHIVO de siuela 4efccd3 (acción diag_adjunto, pedido del hilo Copiar Magaya). ESTE es el que se publica.
