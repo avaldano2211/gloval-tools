@@ -93,3 +93,11 @@
 - Facturas y bills seguidos se cargan de a 2 en paralelo (QP_PARALELO; QBO admite ~500 llamadas/min por empresa;
   hoy vamos ~200/min). Clientes/proveedores/items con candado para no duplicarse. Fuentes en carga14/.
 - Reversa: api_qbo_peru_carga13_17dic.zip.
+
+## carga15 (17-dic ~13:2xZ)
+- Base: deploy/api_magaya_dia_17dic/api_carga14_magaya_dia_17dic.zip (vivo bc89598), solo cambia el bloque QBO-PERU.
+- Problema: 1211 al 31-may-2024 = -39,90. QBO descarga la factura pagada completa por su saldo en soles a la tasa de la FACTURA,
+  no a la del cobro; el RC del cobro usaba los soles de Magaya prorrateados -> 9 cobros 2023 dejaban centavos/soles en 1211.
+- Arreglo: el paso 0 pide el mayor de la CxC de sistema con importe (subt_nat_home_amount); si cobro + sus RC no dan 0,
+  rehace el RC (forzado) con el importe real del mayor (L.pagoHome). Resumen: rcPagosDescuadre.
+- Reversa: publicar deploy/api_magaya_dia_17dic/api_carga14_magaya_dia_17dic.zip.
