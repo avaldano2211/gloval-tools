@@ -304,27 +304,36 @@ async function __maOficina(of, deadline, soloTipo) {
 }
 
 // ---------- horario ----------
-function __maOficinasAhora(d = new Date()) {
+let __maDiaCache = { t: 0, ofs: ['PE'] };
+async function __maDia() {
+  // Oficinas que también copian de día (17-dic, Andrés: "probemos con Peru hoy"). Se cambia con la acción POST dia.
+  if (Date.now() - __maDiaCache.t < 120000) return __maDiaCache.ofs;
+  try {
+    const b = __maCont().getBlockBlobClient('_estado/dia.json');
+    const ofs = (await b.exists()) ? (JSON.parse((await b.downloadToBuffer()).toString('utf8')).oficinas || []) : ['PE'];
+    __maDiaCache = { t: Date.now(), ofs: ofs.filter((o) => ['EC', 'PA', 'PE'].includes(o)) };
+  } catch (e) { __maDiaCache = { t: Date.now(), ofs: [] }; }
+  return __maDiaCache.ofs;
+}
+function __maOficinasAhora(d = new Date(), dia = []) {
   const h = d.getUTCHours(), mi = d.getUTCMinutes();
-  // Noche NY: 18:00-07:59 (EST = UTC-5) -> 23:00-12:59 UTC.
-  if (!(h >= 23 || h <= 12)) return { oficinas: [], fin: d.getTime() };
+  // Noche NY: 18:00-07:59 (EST = UTC-5) -> 23:00-12:59 UTC. De día solo las oficinas de _estado/dia.json (no USA).
+  if (!(h >= 23 || h <= 12)) return { oficinas: dia.slice(), fin: d.getTime() + 9 * 60000, finUS: d.getTime(), dia: true };
   const ofs = ['EC', 'PA', 'PE'];
   let fin = d.getTime() + 9 * 60000;
   if (h === 12) fin = Math.min(fin, Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 12, 55, 0));
   let finUS = fin;
-  // 15-dic: Andrés pidió darle duro; QBO horario pausado hasta 6 a.m. NY -> USA usa la hora completa hasta 04:00Z del 16-dic.
-  const usLibre = d.getTime() < Date.UTC(2026, 11, 16, 4, 0, 0);
-  if ((mi < 25 || usLibre) && ![4, 5, 6, 7, 8, 9].includes(h)) {
+  // 17-dic (Andrés: "darle más en las noches"): USA usa :00-:31 y :56-:59 (QBO usa Magaya USA :35-:55); fuera solo 05-08 UTC (502 nocturno de Magaya USA).
+  if ((mi < 31 || mi >= 56) && ![5, 6, 7, 8].includes(h)) {
     ofs.unshift('US');
-    // USA debe soltar la sesión antes de :30 (QBO entra :35).
-    finUS = usLibre ? fin : Math.min(fin, Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), h, 27, 0));
+    if (mi < 31) finUS = Math.min(fin, Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), h, 31, 0));
   }
   return { oficinas: ofs, fin, finUS };
 }
 
 async function __maCiclo() {
   if (process.env.MAGAYA_ARCHIVO_OFF === '1') return { pausado: true };
-  const { oficinas, fin, finUS } = __maOficinasAhora();
+  const { oficinas, fin, finUS } = __maOficinasAhora(new Date(), await __maDia());
   if (!oficinas.length) return { fuera_de_horario: true };
   await __maAsegurar();
   const out = await Promise.all(oficinas.map((of) => __maOficina(of, of === 'US' ? finUS : fin).catch((e) => ({ oficina: of, errores: [String(e.message || e)] }))));
@@ -335,7 +344,7 @@ async function __maCiclo() {
 const __maPausados = (process.env.TIMERS_PAUSADOS ?? '').split(',').map((x) => x.trim()).filter(Boolean);
 if (process.env.FN_TIMERS_OFF !== '1' && !__maPausados.includes('magaya-archivo--cada-10-min')) {
   __appMA.timer('magaya-archivo--cada-10-min', {
-    schedule: '0 */10 0-12,23 * * *',
+    schedule: '0 */10 * * * *',
     handler: async () => { await __maCiclo(); },
   });
 }
@@ -518,6 +527,13 @@ __appMA.http('magaya-archivo', {
         } finally { await cli.end(); }
         return { jsonBody: { ok: true, oficina: of, tipo, resultados: res } };
       }
+      if (body.accion === 'dia') {
+        // Oficinas que copian también de día: {oficinas:["PE"]}; [] lo apaga.
+        const ofs = (Array.isArray(body.oficinas) ? body.oficinas : []).map(String).filter((o) => ['EC', 'PA', 'PE'].includes(o));
+        await __maPut('_estado/dia.json', Buffer.from(JSON.stringify({ oficinas: ofs, cambiado: new Date().toISOString() })), 'application/json');
+        __maDiaCache = { t: Date.now(), ofs };
+        return { jsonBody: { ok: true, oficinas: ofs } };
+      }
       if (body.accion === 'mover') {
         // Reposiciona el cursor de un tipo (p. ej. barrido final de los últimos meses tras el 31-dic).
         const of = String(body.oficina || ''), tipo = String(body.tipo || '');
@@ -530,7 +546,7 @@ __appMA.http('magaya-archivo', {
       }
       const est = {};
       for (const of of Object.keys(__MA.oficinas)) est[of] = await __maEstado(of);
-      return { jsonBody: { contenedor: __MA.container, desde: __MA.desde, hasta: __MA.hasta, horario: __maOficinasAhora(), estado: est } };
+      return { jsonBody: { contenedor: __MA.container, desde: __MA.desde, hasta: __MA.hasta, horario: __maOficinasAhora(new Date(), await __maDia()), estado: est } };
     } catch (e) {
       return { status: 500, jsonBody: { error: String(e.message || e).slice(0, 500) } };
     }
