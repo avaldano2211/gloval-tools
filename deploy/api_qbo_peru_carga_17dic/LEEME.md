@@ -71,3 +71,11 @@
 - Guarda: los Ids borrados en la corrida (L.borrados) no se reutilizan aunque la consulta por DocNumber los devuelva.
 - Resumen: rcVerif {asientos, faltaban, docs} y rcMuestra (8 docs rehechos con Ids borrados/nuevos).
 - Reversa: api_qbo_peru_carga10_17dic.zip.
+
+## carga12 (17-dic ~11:1xZ) — sobre carga11
+- Causa real: el asiento RC se crea con requestid fijo (guid+rol+número). Tras borrarlo, QBO devuelve el asiento
+  YA BORRADO para el mismo requestid (idempotencia) y no crea nada: así carga9/10/11 "rehacían" RC con Ids borrados.
+  carga11 verificó 8.123 RC: faltaban 1.451 (1.449 documentos) y los volvió a rehacer con el mismo defecto.
+- Arreglo: los RC llevan la corrida (fecha de inicio) en el requestid; si QBO devuelve un Id borrado -> error rc_id_borrado.
+- Verificación de RC otra vez (bandera config.rcVerificado12).
+- Reversa: api_qbo_peru_carga11_17dic.zip.

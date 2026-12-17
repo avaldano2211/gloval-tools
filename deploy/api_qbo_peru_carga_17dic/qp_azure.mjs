@@ -216,7 +216,7 @@ async function __qpCorrer({ desde, hasta, limiteMs, avanzarCursor = false, log =
       // carga11: comprobar que existan en QBO los asientos RC guardados en el estado. carga10 rehízo cobros
       // reutilizando asientos recién borrados (la consulta de QBO todavía los devolvía): esos documentos se
       // vuelven a marcar sin RC para que este paso los rehaga.
-      if (!cfg.rcVerificado11) {
+      if (!cfg.rcVerificado12) {
         const porJe = new Map();
         for (const [k, v] of estado.map) if (k.startsWith('doc|') && v && Array.isArray(v.rc)) for (const id of v.rc) porJe.set(String(id), k);
         const todos = [...porJe.keys()], existen = new Set();
@@ -233,8 +233,8 @@ async function __qpCorrer({ desde, hasta, limiteMs, avanzarCursor = false, log =
         }
         await estado.flush();
         resumen.rcVerif = { asientos: todos.length, faltaban: todos.length - existen.size, docs: docs.size };
-        await __qpEscribirJson('config.json', { ...cfg, ...(await __qpLeerJson('config.json', {})), rcVerificado11: true });
-        cfg.rcVerificado11 = true;
+        await __qpEscribirJson('config.json', { ...cfg, ...(await __qpLeerJson('config.json', {})), rcVerificado12: true });
+        cfg.rcVerificado12 = true;
       }
       const malos = new Set();
       L.sistemaIds = new Set();

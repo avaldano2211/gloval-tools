@@ -40,6 +40,7 @@ export class QpCargador {
       create: async (t, p, rid) => { await this.reactivarPendientes(); return qbo.create(t, p, rid); } };
     this.estado = estado; this.log = log; this.dry = dry;
     this.reactivar = new Set();
+    this.corrida = new Date().toISOString(); // carga12
     this.borrados = new Set(); // Ids de asientos borrados en esta corrida (no reutilizarlos)
     this.sistemaIds = null; // Ids de facturas/NC que QBO contabilizó en la CxC de sistema (1211/1213)
     this.cuentas = null; // AcctNum -> {Id, AccountType, cur, Name}
@@ -526,7 +527,9 @@ export class QpCargador {
         }
       }
       if (cur !== QP_HOME) { p.CurrencyRef = { value: cur }; p.ExchangeRate = R; }
-      const r = await this.qbo.create('JournalEntry', p, __reqId('doc', d.guid, rol, p.DocNumber || ''));
+      const r = await this.qbo.create('JournalEntry', p, pre ? __reqId('doc', d.guid, rol, p.DocNumber || '', this.corrida) : __reqId('doc', d.guid, rol, p.DocNumber || ''));
+      // carga12: los RC llevan la corrida en el requestid; con el mismo requestid QBO devuelve el asiento ya creado aunque se haya borrado
+      if (this.borrados.has(String(r.Id))) throw new QpError('rc_id_borrado', `QBO devolvió el asiento borrado ${r.Id}`);
       await this.estado.put(kp, { id: r.Id });
       ids.push(r.Id);
     };
