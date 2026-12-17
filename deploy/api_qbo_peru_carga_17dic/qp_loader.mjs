@@ -40,6 +40,7 @@ export class QpCargador {
       create: async (t, p, rid) => { await this.reactivarPendientes(); return qbo.create(t, p, rid); } };
     this.estado = estado; this.log = log; this.dry = dry;
     this.reactivar = new Set();
+    this.borrados = new Set(); // Ids de asientos borrados en esta corrida (no reutilizarlos)
     this.sistemaIds = null; // Ids de facturas/NC que QBO contabilizó en la CxC de sistema (1211/1213)
     this.cuentas = null; // AcctNum -> {Id, AccountType, cur, Name}
     this.nombres = null; // nombres de entidades ya usados (minúsculas)
@@ -517,7 +518,8 @@ export class QpCargador {
         const cands = [num, __docnum(`${d.number}-${rol || 'S'}`), __docnum(`${String(d.number).slice(0, 12)}-${d.guid.replace(/-/g, '').slice(0, 8)}`), __docnum(`${String(d.number).slice(0, 6)}-${d.guid.replace(/-/g, '').slice(0, 8)}-${rol || 'S'}`), __docnum(`${d.guid.replace(/-/g, '').slice(0, 14)}-${rol || 'S'}`)];
         p.DocNumber = cands[cands.length - 1];
         for (const c of cands) {
-          const ex = await this.qbo.query(`select Id, PrivateNote from JournalEntry where DocNumber = '${c.replace(/'/g, "\\'")}'`);
+          const ex = (await this.qbo.query(`select Id, PrivateNote from JournalEntry where DocNumber = '${c.replace(/'/g, "\\'")}'`))
+            .filter((x) => !(this.borrados && this.borrados.has(String(x.Id)))); // carga11: QBO sigue devolviendo un rato los asientos recién borrados
           const hit = ex.find((x) => String(x.PrivateNote || '').startsWith(QP_MARCA + d.guid + (rol ? '#' + rol : '') + ' '));
           if (hit) { await this.estado.put(kp, { id: hit.Id }); ids.push(hit.Id); return; }
           if (!ex.length) { p.DocNumber = c; break; }

@@ -213,6 +213,29 @@ async function __qpCorrer({ desde, hasta, limiteMs, avanzarCursor = false, log =
       resumen.rcFaltan = 0; resumen.rcHechos = 0; resumen.rcErr = []; resumen.rcBorrados = 0; resumen.rcSinEstado = 0;
       const porId = new Map();
       for (const [k, v] of estado.map) if (k.startsWith('doc|') && v && v.id && ['Invoice', 'CreditMemo', 'Payment'].includes(v.t)) porId.set(`${v.t}|${v.id}`, k);
+      // carga11: comprobar que existan en QBO los asientos RC guardados en el estado. carga10 rehízo cobros
+      // reutilizando asientos recién borrados (la consulta de QBO todavía los devolvía): esos documentos se
+      // vuelven a marcar sin RC para que este paso los rehaga.
+      if (!cfg.rcVerificado11) {
+        const porJe = new Map();
+        for (const [k, v] of estado.map) if (k.startsWith('doc|') && v && Array.isArray(v.rc)) for (const id of v.rc) porJe.set(String(id), k);
+        const todos = [...porJe.keys()], existen = new Set();
+        for (let i = 0; i < todos.length; i += 150) {
+          const lote = todos.slice(i, i + 150);
+          for (const r of await qbo.query(`select Id from JournalEntry where Id in (${lote.map((x) => `'${x}'`).join(',')})`)) existen.add(String(r.Id));
+        }
+        const docs = new Set();
+        for (const id of todos) if (!existen.has(id)) { docs.add(porJe.get(id)); L.borrados.add(id); }
+        for (const k of docs) {
+          const st = estado.map.get(k); const g = k.split('|')[1];
+          for (const [kk, vv] of estado.map) if (kk.startsWith(`parte|${g}|RC`) && vv) await estado.put(kk, null);
+          await estado.put(k, { ...st, rc: null, rv: null });
+        }
+        await estado.flush();
+        resumen.rcVerif = { asientos: todos.length, faltaban: todos.length - existen.size, docs: docs.size };
+        await __qpEscribirJson('config.json', { ...cfg, ...(await __qpLeerJson('config.json', {})), rcVerificado11: true });
+        cfg.rcVerificado11 = true;
+      }
       const malos = new Set();
       L.sistemaIds = new Set();
       const pagosGL = new Set();
@@ -242,6 +265,7 @@ async function __qpCorrer({ desde, hasta, limiteMs, avanzarCursor = false, log =
       resumen.rcFaltan = faltan.length;
       const borrarJE = async (id) => {
         const q = await qbo.query(`select Id, SyncToken from JournalEntry where Id = '${id}'`);
+        L.borrados.add(String(id));
         if (!q[0]) return;
         await qbo.http('POST', 'journalentry', { operation: 'delete' }, { Id: q[0].Id, SyncToken: q[0].SyncToken });
         resumen.rcBorrados++;
@@ -261,8 +285,9 @@ async function __qpCorrer({ desde, hasta, limiteMs, avanzarCursor = false, log =
             for (const kk of partes) await estado.put(kk, null);
             await estado.put(k, { ...st, rc: null, rv: null });
             const d = qpParse(r);
-            await L.reclasificarCxc(d);
+            const nuevos = await L.reclasificarCxc(d);
             resumen.rcHechos++;
+            if ((resumen.rcMuestra ||= []).length < 8) resumen.rcMuestra.push({ guid: r.guid, t: st.t, borrados: [...viejos], nuevos, st: estado.map.get(k) });
           } catch (e) { if (resumen.rcErr.length < 20) resumen.rcErr.push({ guid: r.guid, e: String(e.message || e).slice(0, 300) }); }
         }
         await estado.flush();

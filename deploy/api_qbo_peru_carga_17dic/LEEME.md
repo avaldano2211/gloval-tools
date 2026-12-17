@@ -61,3 +61,13 @@
   de 1211/1213 muestra + las creadas en la corrida) y reclasifica a la cuenta Magaya solo lo que no esté ya en ella. rv 4.
 - Paso 0: rehace cobros del mayor de 1211/1213 con rv < 4 y todos los cobros rv 3 (hechos con la regla de carga9).
 - OJO: el reporte GeneralLedger de 593 incluye la subcuenta 614 (121100001, cuenta Magaya legítima).
+
+## carga11 (17-dic ~10:5xZ) — sobre carga10
+- Problema: el paso 0 de carga10 rehízo los RC de cobros, pero en el estado quedaron apuntando a asientos RC ya
+  borrados (p. ej. Payment 7569 -> JE 24107 inexistente). En el mayor de 1211 hasta jun/jul-2024 no hay ningún RC
+  de cobro: 1211 al 31-may-2024 = -3.437.993,96. Los cobros nuevos (ago-2024) sí quedan bien.
+- Arreglo: paso 0 verifica UNA vez (config.rcVerificado11) que existan en QBO todos los asientos RC del estado;
+  los documentos con RC inexistente quedan sin RC (rc/rv null, partes RC en null) y el mismo paso 0 los rehace.
+- Guarda: los Ids borrados en la corrida (L.borrados) no se reutilizan aunque la consulta por DocNumber los devuelva.
+- Resumen: rcVerif {asientos, faltaban, docs} y rcMuestra (8 docs rehechos con Ids borrados/nuevos).
+- Reversa: api_qbo_peru_carga10_17dic.zip.
