@@ -228,7 +228,8 @@ class QpEspera extends QpError {} // depende de algo aún no cargado
 
 class QpCargador {
   constructor({ qbo, estado, log = () => {}, dry = false }) {
-    this.qbo = { ...qbo, create: async (t, p, rid) => { await this.reactivarPendientes(); return qbo.create(t, p, rid); } };
+    this.qbo = { query: (q) => qbo.query(q), update: (t, p) => qbo.update(t, p), get llamadas() { return qbo.llamadas; },
+      create: async (t, p, rid) => { await this.reactivarPendientes(); return qbo.create(t, p, rid); } };
     this.estado = estado; this.log = log; this.dry = dry;
     this.reactivar = new Set();
     this.cuentas = null; // AcctNum -> {Id, AccountType, cur, Name}
@@ -306,7 +307,14 @@ class QpCargador {
     const a = this.cuenta(num);
     const nombre = __limpio(`${code || 'CARGO'} ${num}`, 100);
     const p = { Name: nombre, Type: 'Service', Description: __limpio(desc || code, 4000), IncomeAccountRef: { value: a.Id }, Taxable: false };
-    const r = await this.qbo.create('Item', p, __reqId(k));
+    let r;
+    try { r = await this.qbo.create('Item', p, __reqId(k)); }
+    catch (e) {
+      if (!/Duplicate|duplicad|6240/i.test(String(e.message))) throw e;
+      const q = await this.qbo.query(`select Id from Item where Name = '${nombre.replace(/'/g, "\\'")}'`);
+      if (!q.length) throw e;
+      r = q[0];
+    }
     await this.estado.put(k, { t: 'Item', id: r.Id });
     return r.Id;
   }
