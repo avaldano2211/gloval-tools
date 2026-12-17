@@ -110,3 +110,8 @@
 - Arreglo: paso 1b "barrido": GUID de Magaya PE con range_day < cursor que no estén en estado (ni anulados ni pendientes)
   se procesan, hasta 1/4 del tiempo de la corrida. Anulados quedan marcados (anulado|guid|). Resumen: barrido{faltan,hechos,errores}.
 - Reversa: publicar api_qbo_peru_carga15b_17dic.zip.
+
+## carga17 (17-dic)
+- tasa_imposible ya no frena: Bill/VendorCredit sin tasa exacta usan la tasa de la línea más grande y la diferencia de soles por línea va en un asiento "AJ" (cuenta de la línea contra la CxP del proveedor). En asientos, líneas con dólares sin soles (h=0) van a tasa ~0 y líneas sin tasa exacta llevan ajuste solo-soles (+0,01/-0,01 contra la puente).
+- Barrido usa hasta la mitad de la corrida (antes 1/4).
+- Zip: api_qbo_peru_carga17_17dic.zip (= carga16b + carga17). Reversa: api_qbo_peru_carga16b_17dic.zip.
