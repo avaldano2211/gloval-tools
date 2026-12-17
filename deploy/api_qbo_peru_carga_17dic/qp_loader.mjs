@@ -15,6 +15,7 @@ const QP_NO_DEPOSITADOS = 'N:undeposited funds';
 const QP_DIFCAMBIO = 'N:exchange gains and losses'; // cuenta de sistema de Magaya (sin número)
 // QBO no respeta ARAccountRef en facturas, notas de crédito y cobros: los manda a su CxC por defecto de la moneda.
 // Para que cada cuenta quede igual a Magaya, se reclasifica con un asiento (misma moneda, mismo cliente).
+export const QP_CXC_SISTEMA_NUM = { USD: '1211', PEN: '1213' }; // número de la cuenta donde QBO contabiliza facturas/NC/cobros
 export const QP_CXC_DEFECTO = { USD: '582', PEN: '224' }; // Id QBO de la CxC de sistema de cada moneda
 const QP_FX_QBO = 'N:qbo ganancias o perdidas de cambio'; // cuenta de sistema de QBO (multimoneda)
 
@@ -236,20 +237,27 @@ export class QpCargador {
 
   // Asiento que lleva la CxC de la CxC por defecto de QBO a la cuenta de Magaya (y anula la diferencia de redondeo
   // que QBO manda a su cuenta de cambio). Se marca rc en el estado del documento.
+  cxcSistema(cur) {
+    const num = QP_CXC_SISTEMA_NUM[cur];
+    const a = num && this.cuentas.get(num);
+    if (!a) throw new QpError('rc_sin_cxc', `no está la CxC de sistema ${num} (${cur})`);
+    return a.Id;
+  }
+
   async reclasificarCxc(d) {
     const k = `doc|${d.guid}|`;
     const st = await this.estado.get(k);
     if (!st || !['Invoice', 'CreditMemo', 'Payment'].includes(st.t)) return null;
-    if (st.rc && (st.rc !== 'no' || st.rv === 2)) return null;
+    if (st.rc && (st.rc !== 'no' || st.rv >= 2)) return null;
     const mag = this.ck(d.hdr);
-    // CxC que QBO usó de verdad (QBO no respeta ARAccountRef): la de la respuesta al crear, o se lee el documento
+    // CxC que QBO usa de verdad: la de la moneda que lleva el número 1211 (USD) / 1213 (PEN). QBO devuelve en
+    // ARAccountRef la cuenta pedida aunque contabilice en la otra (comprobado 17-dic en el mayor), así que no se usa.
     let q0 = null;
-    let defId = st.ar || null;
-    if (!defId || (st.t !== 'Payment' && st.ht == null)) {
+    const defId = this.cxcSistema(d.cur);
+    if (st.t !== 'Payment' && st.ht == null) {
       const q = await this.qbo.query(`select * from ${st.t} where Id = '${st.id}'`);
       q0 = q[0] || null;
       if (!q0) throw new QpError('rc_sin_doc', `${st.t} ${st.id} no se encontró en QBO`);
-      defId = defId || q0.ARAccountRef?.value || QP_CXC_DEFECTO[d.cur];
     }
     let def = null; for (const [kk, a] of this.cuentas) if (a.Id === defId && /^\d/.test(kk)) { def = kk; break; }
     if (mag && def && this.esAR(mag) && this.cuenta(mag).Id === defId && st.t !== 'Payment') {
@@ -258,11 +266,11 @@ export class QpCargador {
       const sg = st.t === 'Invoice' ? 1 : -1, th = Math.abs(st.h ?? d.th), hq = Math.abs(ht ?? th);
       if (ht != null && hq !== th && Math.abs(hq - th) <= 100) {
         const ids = await this.comoAsiento(d, [{ num: mag, h: sg * (th - hq), f: 0, ent: d.entity, desc: 'Redondeo TC de QBO' }, { num: QP_FX_QBO, h: -sg * (th - hq), f: 0, ent: null, desc: 'Redondeo TC de QBO' }], 'RC');
-        await this.estado.put(k, { ...st, ar: defId, rc: ids, rv: 2 });
+        await this.estado.put(k, { ...st, ar: defId, rc: ids, rv: 3 });
         return ids;
       }
     }
-    if (!mag || !def || !this.esAR(mag) || this.cuenta(mag).Id === defId || this.curCuenta(mag) !== this.curCuenta(def)) { await this.estado.put(k, { ...st, ar: defId, rc: 'no', rv: 2 }); return null; }
+    if (!mag || !def || !this.esAR(mag) || this.cuenta(mag).Id === defId || this.curCuenta(mag) !== this.curCuenta(def)) { await this.estado.put(k, { ...st, ar: defId, rc: 'no', rv: 3 }); return null; }
     let P;
     if (st.t === 'Payment') {
       // el cobro descargó la CxC por defecto por d.th (alivio exacto): se devuelve a la por defecto y se descarga la de Magaya
@@ -276,7 +284,7 @@ export class QpCargador {
       if (hq !== th) P.push({ num: QP_FX_QBO, h: sg * (hq - th), f: sg * (hq - th), ent: null, desc: 'Redondeo TC de QBO' });
     }
     const ids = await this.comoAsiento(d, P, 'RC');
-    await this.estado.put(k, { ...st, ar: defId, rc: ids, rv: 2 });
+    await this.estado.put(k, { ...st, ar: defId, rc: ids, rv: 3 });
     return ids;
   }
 

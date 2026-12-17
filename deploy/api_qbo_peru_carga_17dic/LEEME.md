@@ -43,3 +43,12 @@
 - CxC: QBO NO respeta ARAccountRef y elige la CxC de la moneda por su cuenta (hoy la que tiene número 1211 / 1213, aunque se cambie quién la tiene). Ahora el cargador guarda la CxC REAL que QBO usó (ARAccountRef de la respuesta, o se lee el documento) y si no es la de Magaya hace el asiento RC con el cliente. Si es la misma, corrige el redondeo de soles de QBO (cuenta FX de sistema) para que la CxC quede con los soles exactos de Magaya.
 - Relleno: documentos ya cargados con rc 'no' sin rv=2 se revisan de nuevo (paso 0 de cada corrida, hasta la mitad del tiempo).
 - Reversa: PUBLICAR_API.txt → deploy/api_magaya_transaccion_17dic/api_magaya_transaccion_17dic.zip
+
+## carga9 (17-dic ~07:3xZ) — sobre carga8 (reversa = api_qbo_peru_carga8_17dic.zip)
+- HALLAZGO: QBO devuelve en ARAccountRef la cuenta pedida (582/224) pero contabiliza facturas/NC/cobros en la CxC
+  que lleva el número 1211 (USD, Id 593) / 1213 (PEN, Id 276). carga8 confiaba en ARAccountRef: no reclasificó nada
+  desde el intercambio de 03:48Z (comparar al 31-dic-2023: 1211 = +3.067.821,95; 121200002 = −3.067.821,94).
+- reclasificarCxc: la CxC de origen es SIEMPRE la del número 1211/1213 (cxcSistema). Marca rv 3.
+- Paso 0 del timer: lee el MAYOR (GeneralLedger) de 1211 y 1213; cada factura/NC/cobro ahí con rv < 3 se rehace:
+  borra sus RC anteriores (y sus "parte|guid|RC*"), y crea el RC completo cuenta real → cuenta Magaya (+ redondeo TC).
+- Incluye el arreglo 2091fa9 (aplicaciones en 0 se ignoran).

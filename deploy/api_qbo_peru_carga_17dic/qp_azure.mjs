@@ -205,17 +205,59 @@ async function __qpCorrer({ desde, hasta, limiteMs, avanzarCursor = false, log =
     }
     const t0 = Date.now();
     const resumen = { inicio: new Date().toISOString(), ventanas: [], pendientesAntes: (cfg.pendientes || []).length };
-    // 0) reclasificación de CxC de documentos ya creados sin ella (facturas, notas de crédito y cobros nativos)
+    // 0) reclasificación de CxC (carga9). QBO contabiliza facturas, NC y cobros en la CxC de sistema de la moneda
+    //    (número 1211 USD / 1213 PEN) aunque devuelva otra en ARAccountRef. Se leen del MAYOR de esas cuentas los
+    //    documentos que siguen ahí sin reclasificar (rv < 3): se borran sus asientos RC anteriores (hechos con la
+    //    premisa equivocada) y se rehace el RC desde la cuenta real hacia la cuenta de Magaya.
     {
-      const faltan = [];
-      for (const [k, v] of estado.map) if (k.startsWith('doc|') && v && (!v.rc || (v.rc === 'no' && v.rv !== 2)) && ['Invoice', 'CreditMemo', 'Payment'].includes(v.t)) faltan.push(k.split('|')[1]);
-      resumen.rcFaltan = faltan.length; resumen.rcHechos = 0; resumen.rcErr = [];
-      for (let i = 0; i < faltan.length && Date.now() - t0 < limiteMs / 2; i += 100) {
-        const lote = faltan.slice(i, i + 100);
+      resumen.rcFaltan = 0; resumen.rcHechos = 0; resumen.rcErr = []; resumen.rcBorrados = 0; resumen.rcSinEstado = 0;
+      const porId = new Map();
+      for (const [k, v] of estado.map) if (k.startsWith('doc|') && v && v.id && ['Invoice', 'CreditMemo', 'Payment'].includes(v.t)) porId.set(`${v.t}|${v.id}`, k);
+      const malos = new Set();
+      for (const cur of ['USD', 'PEN']) {
+        const rep = await qbo.reporte('GeneralLedger', { account: L.cxcSistema(cur), start_date: '2020-01-01', end_date: '2027-12-31', columns: 'txn_type,doc_num', accounting_method: 'Accrual' });
+        const rec = (rows) => {
+          for (const r of rows || []) {
+            if (r.Rows) rec(r.Rows.Row);
+            const c = r.ColData && r.ColData[0];
+            if (!c || !c.id) continue;
+            const v0 = String(c.value || '');
+            const t = /factura|invoice/i.test(v0) ? 'Invoice' : /cr[ée]dito|credit/i.test(v0) ? 'CreditMemo' : /^(pago|payment)$/i.test(v0.trim()) ? 'Payment' : null;
+            if (!t) continue;
+            const k = porId.get(`${t}|${c.id}`);
+            if (!k) { resumen.rcSinEstado++; continue; }
+            const v = estado.map.get(k);
+            if (!(v && v.rv >= 3)) malos.add(k);
+          }
+        };
+        rec(rep?.Rows?.Row);
+      }
+      const faltan = [...malos].map((k) => k.split('|')[1]);
+      resumen.rcFaltan = faltan.length;
+      const borrarJE = async (id) => {
+        const q = await qbo.query(`select Id, SyncToken from JournalEntry where Id = '${id}'`);
+        if (!q[0]) return;
+        await qbo.http('POST', 'journalentry', { operation: 'delete' }, { Id: q[0].Id, SyncToken: q[0].SyncToken });
+        resumen.rcBorrados++;
+      };
+      for (let i = 0; i < faltan.length && Date.now() - t0 < limiteMs / 2; i += 50) {
+        const lote = faltan.slice(i, i + 50);
         const ps = {}; lote.forEach((g, j) => { ps['g' + j] = [__mssqlQP.NVarChar(80), g]; });
         for (const r of await __qpFilas(`guid IN (${lote.map((_, j) => '@g' + j).join(',')})`, ps)) {
-          try { const d = qpParse(r); if (await L.reclasificarCxc(d)) resumen.rcHechos++; }
-          catch (e) { if (resumen.rcErr.length < 20) resumen.rcErr.push({ guid: r.guid, e: String(e.message || e).slice(0, 300) }); }
+          try {
+            const k = `doc|${r.guid}|`;
+            const st = estado.map.get(k);
+            if (!st || st.rv >= 3) continue;
+            const viejos = new Set(Array.isArray(st.rc) ? st.rc.map(String) : []);
+            const partes = [];
+            for (const [kk, vv] of estado.map) if (kk.startsWith(`parte|${r.guid}|RC`)) { partes.push(kk); if (vv && vv.id) viejos.add(String(vv.id)); }
+            for (const id of viejos) await borrarJE(id);
+            for (const kk of partes) await estado.put(kk, null);
+            await estado.put(k, { ...st, rc: null, rv: null });
+            const d = qpParse(r);
+            await L.reclasificarCxc(d);
+            resumen.rcHechos++;
+          } catch (e) { if (resumen.rcErr.length < 20) resumen.rcErr.push({ guid: r.guid, e: String(e.message || e).slice(0, 300) }); }
         }
         await estado.flush();
       }
