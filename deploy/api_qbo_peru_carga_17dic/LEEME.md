@@ -79,3 +79,12 @@
 - Arreglo: los RC llevan la corrida (fecha de inicio) en el requestid; si QBO devuelve un Id borrado -> error rc_id_borrado.
 - Verificación de RC otra vez (bandera config.rcVerificado12).
 - Reversa: api_qbo_peru_carga11_17dic.zip.
+
+## carga13 (17-dic ~12:4xZ) — sobre carga12
+- Tras carga12: 1211 al 31-may-2024 = -39,90 (antes -3,44 M). Queda 1213 = -4.583,82 / 121300001 = +10.325,08.
+- Causa: 121300001 (Id 224) es SUBCUENTA de 1213 (Id 276); el mayor de 1213 la incluye. Las facturas/cobros
+  anteriores al intercambio (que QBO dejó en 224 = cuenta de Magaya) se tomaron como "en sistema" y recibieron RC
+  1213 -> 224 (facturas -14.768,28, cobros +10.184,46).
+- Arreglo: el paso 0 solo toma filas de la sección propia de 1211/1213; documentos en una subcuenta con RC se
+  rehacen forzados (resumen.rcForzados). Factura/NC fuera de sistemaIds -> rc 'no'.
+- Reversa: api_qbo_peru_carga12_17dic.zip.

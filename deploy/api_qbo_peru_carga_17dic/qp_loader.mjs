@@ -300,6 +300,8 @@ export class QpCargador {
       }
       if (!P.length) { await this.estado.put(k, { ...st, ar: defId, rc: 'no', rv: 4 }); return null; }
     } else {
+      // carga13: factura/NC que QBO dejó fuera de la CxC de sistema (anterior al intercambio): ya está en la cuenta de Magaya
+      if (this.sistemaIds && !this.sistemaIds.has(String(st.id))) { await this.estado.put(k, { ...st, ar: null, rc: 'no', rv: 3 }); return null; }
       let ht = st.ht;
       if (ht == null) ht = Math.round(Number(q0.HomeTotalAmt ?? q0.TotalAmt) * 100);
       const sg = st.t === 'Invoice' ? 1 : -1; // factura QBO: CxC al debe; nota de crédito QBO: al haber (Magaya mueve igual)

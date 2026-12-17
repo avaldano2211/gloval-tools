@@ -236,33 +236,42 @@ async function __qpCorrer({ desde, hasta, limiteMs, avanzarCursor = false, log =
         await __qpEscribirJson('config.json', { ...cfg, ...(await __qpLeerJson('config.json', {})), rcVerificado12: true });
         cfg.rcVerificado12 = true;
       }
-      const malos = new Set();
+      const malos = new Set(), forzar = new Set();
       L.sistemaIds = new Set();
       const pagosGL = new Set();
       for (const cur of ['USD', 'PEN']) {
         const rep = await qbo.reporte('GeneralLedger', { account: L.cxcSistema(cur), start_date: '2020-01-01', end_date: '2027-12-31', columns: 'txn_type,doc_num', accounting_method: 'Accrual' });
-        const rec = (rows) => {
+        // carga13: el mayor de 1213 incluye su SUBCUENTA 121300001 (Id 224): esas filas no están en la CxC de sistema.
+        const numSis = QP_CXC_SISTEMA_NUM[cur];
+        const rec = (rows, sec) => {
           for (const r of rows || []) {
-            if (r.Rows) rec(r.Rows.Row);
+            const sec2 = r.Header && r.Header.ColData && r.Header.ColData[0] ? String(r.Header.ColData[0].value || '') : sec;
+            if (r.Rows) rec(r.Rows.Row, sec2);
             const c = r.ColData && r.ColData[0];
             if (!c || !c.id) continue;
             const v0 = String(c.value || '');
             const t = /factura|invoice/i.test(v0) ? 'Invoice' : /cr[ée]dito|credit/i.test(v0) ? 'CreditMemo' : /^(pago|payment)$/i.test(v0.trim()) ? 'Payment' : null;
             if (!t) continue;
-            if (t !== 'Payment') L.sistemaIds.add(String(c.id));
             const k = porId.get(`${t}|${c.id}`);
+            if (!String(sec || '').startsWith(numSis + ' ')) {
+              // en una subcuenta (cuenta de Magaya): no lleva RC; si tiene uno hecho por error, se rehace
+              const v = k && estado.map.get(k);
+              if (v && Array.isArray(v.rc)) { malos.add(k); forzar.add(k); }
+              continue;
+            }
+            if (t !== 'Payment') L.sistemaIds.add(String(c.id));
             if (!k) { resumen.rcSinEstado++; continue; }
             const v = estado.map.get(k);
             if (t === 'Payment') { pagosGL.add(k); if (!(v && v.rv >= 4)) malos.add(k); }
             else if (!(v && v.rv >= 3)) malos.add(k);
           }
         };
-        rec(rep?.Rows?.Row);
+        rec(rep?.Rows?.Row, '');
       }
       // cobros reclasificados con la regla de carga9 (todo el cobro desde 1211/1213): se rehacen con el reparto por factura
       for (const [k, v] of estado.map) if (k.startsWith('doc|') && v && v.t === 'Payment' && v.rv === 3) malos.add(k);
       const faltan = [...malos].map((k) => k.split('|')[1]);
-      resumen.rcFaltan = faltan.length;
+      resumen.rcFaltan = faltan.length; resumen.rcForzados = forzar.size;
       const borrarJE = async (id) => {
         const q = await qbo.query(`select Id, SyncToken from JournalEntry where Id = '${id}'`);
         L.borrados.add(String(id));
@@ -277,7 +286,7 @@ async function __qpCorrer({ desde, hasta, limiteMs, avanzarCursor = false, log =
           try {
             const k = `doc|${r.guid}|`;
             const st = estado.map.get(k);
-            if (!st || st.rv >= (st.t === 'Payment' ? 4 : 3)) continue;
+            if (!st || (!forzar.has(k) && st.rv >= (st.t === 'Payment' ? 4 : 3))) continue;
             const viejos = new Set(Array.isArray(st.rc) ? st.rc.map(String) : []);
             const partes = [];
             for (const [kk, vv] of estado.map) if (kk.startsWith(`parte|${r.guid}|RC`)) { partes.push(kk); if (vv && vv.id) viejos.add(String(vv.id)); }
