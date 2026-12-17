@@ -88,3 +88,8 @@
 - Arreglo: el paso 0 solo toma filas de la sección propia de 1211/1213; documentos en una subcuenta con RC se
   rehacen forzados (resumen.rcForzados). Factura/NC fuera de sistemaIds -> rc 'no'.
 - Reversa: api_qbo_peru_carga12_17dic.zip.
+
+## carga14 (preparada 17-dic, NO publicada aún) — sobre carga13
+- Facturas y bills seguidos se cargan de a 2 en paralelo (QP_PARALELO; QBO admite ~500 llamadas/min por empresa;
+  hoy vamos ~200/min). Clientes/proveedores/items con candado para no duplicarse. Fuentes en carga14/.
+- Reversa: api_qbo_peru_carga13_17dic.zip.
