@@ -13,6 +13,10 @@ const QP_MARCA = 'MAGAYA-PE:';
 const QP_SIN_NUMERO = {"cuentas por cobrar -": ["82", "Cuentas por cobrar -"], "cuentas por pagar -": ["83", "Cuentas por pagar -"], "cuenta de banco -": ["84", "Cuenta de Banco -"], "undeposited funds": ["85", "Undeposited Funds"], "opening balance equity": ["86", "Opening Balance Equity"], "agent liquidation income": ["87", "Agent Liquidation Income"], "agent liquidation cost": ["88", "Agent Liquidation Cost"], "sales commission": ["89", "Sales Commission"], "sales tax payable": ["90", "Sales Tax Payable"], "sales tax preparation income": ["91", "Sales Tax Preparation Income"], "exchange gains and losses": ["265", "Exchange Gains and Losses"], "sales tax credit": ["92", "Sales Tax Credit"], "insurance income": ["93", "Insurance Income"], "insurance cost": ["94", "Insurance Cost"], "opening balance expense": ["95", "Opening Balance Expense"], "opening balance income": ["96", "Opening Balance Income"], "inventory cost": ["97", "Inventory Cost"], "inventory income": ["98", "Inventory Income"], "inventory asset": ["99", "Inventory Asset"], "customers discounts": ["100", "Customers Discounts"], "vendors discounts": ["101", "Vendors Discounts"], "retained earnings": ["78", "Retained Earnings"], "cost of goods sold": ["102", "Cost of Goods Sold"], "documentation": ["103", "Documentation"], "freight income": ["104", "Freight Income"], "air freight income": ["266", "Air Freight Income"], "ocean freight income": ["267", "Ocean Freight Income"], "ground freight income": ["268", "Ground Freight Income"], "freight cost": ["105", "Freight Cost"], "air freight cost": ["269", "Air Freight Cost"], "ocean freight cost": ["270", "Ocean Freight Cost"], "ground freight cost": ["271", "Ground Freight Cost"], "resale income": ["106", "Resale Income"], "sales income": ["107", "Sales Income"], "automobile expense": ["108", "Automobile Expense"], "bank service charges": ["109", "Bank Service Charges"], "equipment rental expense": ["110", "Equipment Rental Expense"], "filing cost": ["111", "Filing Cost"], "licenses and permits": ["112", "Licenses and Permits"], "postage and delivery": ["113", "Postage and Delivery"], "printing and reproduction": ["114", "Printing and Reproduction"], "professional fees expenses": ["115", "Professional Fees Expenses"], "rent expense": ["116", "Rent Expense"], "supplies expense": ["117", "Supplies Expense"], "telephone expense": ["118", "Telephone Expense"], "utilities expense": ["119", "Utilities Expense"], "technology expense": ["120", "Technology Expense"], "other incomes": ["121", "Other Incomes"], "other expenses": ["122", "Other Expenses"], "advertising expense": ["123", "Advertising Expense"], "capital stock": ["124", "Capital Stock"], "cash": ["125", "Cash"], "employee federal income tax payable": ["126", "Employee Federal Income Tax Payable"], "equipment": ["127", "Equipment"], "federal income tax payable": ["128", "Federal Income Tax Payable"], "federal unemployment tax payable": ["129", "Federal Unemployment Tax Payable"], "income tax expense": ["25", "Income Tax Expense"], "income tax payable": ["29", "Income Tax Payable"], "medicare tax payable": ["130", "Medicare Tax Payable"], "notes payable": ["131", "Notes Payable"], "notes receivable": ["132", "Notes Receivable"], "payroll tax expense": ["133", "Payroll Tax Expense"], "pension expense": ["134", "Pension Expense"], "petty cash": ["135", "Petty Cash"], "rent revenue": ["136", "Rent Revenue"], "salaries expense": ["137", "Salaries Expense"], "salaries payable": ["138", "Salaries Payable"], "sales discount": ["139", "Sales Discount"], "state unemployment tax payable": ["140", "State Unemployment Tax Payable"], "vacation pay expense": ["141", "Vacation Pay Expense"], "vacation pay payable": ["142", "Vacation Pay Payable"], "services": ["2", "Services"], "cost of services": ["143", "Cost of Services"], "courier income": ["144", "Courier Income"], "courier expense": ["145", "Courier Expense"], "cuentas por pagar - eur": ["557", "Cuentas por pagar - EUR"], "ajuste de inventario desechado": ["206", "Ajuste de inventario desechado"], "ajuste de inventario": ["207", "Ajuste de inventario"], "air freight": ["221", "AIR FREIGHT"], "pasivo diferido": ["263", "PASIVO DIFERIDO"]};
 const QP_NO_DEPOSITADOS = 'N:undeposited funds';
 const QP_DIFCAMBIO = 'N:exchange gains and losses'; // cuenta de sistema de Magaya (sin número)
+// QBO no respeta ARAccountRef en facturas, notas de crédito y cobros: los manda a su CxC por defecto de la moneda.
+// Para que cada cuenta quede igual a Magaya, se reclasifica con un asiento (misma moneda, mismo cliente).
+export const QP_CXC_DEFECTO = { USD: '1211', PEN: '1213' };
+const QP_FX_QBO = 'N:qbo ganancias o perdidas de cambio'; // cuenta de sistema de QBO (multimoneda)
 
 const __m = (c) => Number((c / 100).toFixed(2));
 const __limpio = (s, n) => String(s || '').replace(/[:\t\r\n]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -47,6 +51,7 @@ export class QpCargador {
     for (const a of cs) {
       const key = a.AcctNum || null;
       for (const [nm, [id]] of Object.entries(QP_SIN_NUMERO)) if (id === a.Id) this.cuentas.set('N:' + nm, { Id: a.Id, type: a.AccountType, sub: a.AccountSubType, cur: a.CurrencyRef?.value || QP_HOME, Name: a.Name, Active: a.Active, SyncToken: a.SyncToken, nombreMagaya: QP_SIN_NUMERO[nm][1] });
+      if (!a.AcctNum && /^ganancias o p[ée]rdidas de cambio/i.test(a.Name || '')) this.cuentas.set(QP_FX_QBO, { Id: a.Id, type: a.AccountType, cur: a.CurrencyRef?.value || QP_HOME, Name: a.Name, Active: a.Active, SyncToken: a.SyncToken });
       if (!key) continue;
       const prev = this.cuentas.get(key);
       if (prev && prev.Active !== false && a.Active === false) continue;
@@ -224,8 +229,39 @@ export class QpCargador {
     if (d.due && tipo === 'Invoice') p.DueDate = d.due;
     if (this.ck(d.hdr) && this.esAR(this.ck(d.hdr))) p.ARAccountRef = { value: this.cuenta(this.ck(d.hdr)).Id };
     const r = await this.qbo.create(tipo, p, __reqId('doc', d.guid));
-    await this.guardar(d, tipo, r.Id, { R, f: flip ? -d.tf : d.tf, h: flip ? -d.th : d.th });
+    await this.guardar(d, tipo, r.Id, { R, f: flip ? -d.tf : d.tf, h: flip ? -d.th : d.th, ht: r.HomeTotalAmt != null ? Math.round(Number(r.HomeTotalAmt) * 100) : null });
+    await this.reclasificarCxc(d);
     return 'creado';
+  }
+
+  // Asiento que lleva la CxC de la CxC por defecto de QBO a la cuenta de Magaya (y anula la diferencia de redondeo
+  // que QBO manda a su cuenta de cambio). Se marca rc en el estado del documento.
+  async reclasificarCxc(d) {
+    const k = `doc|${d.guid}|`;
+    const st = await this.estado.get(k);
+    if (!st || st.rc || !['Invoice', 'CreditMemo', 'Payment'].includes(st.t)) return null;
+    const mag = this.ck(d.hdr);
+    const def = QP_CXC_DEFECTO[d.cur];
+    if (!mag || !def || mag === def || !this.esAR(mag) || this.curCuenta(mag) !== this.curCuenta(def)) { await this.estado.put(k, { ...st, rc: 'no' }); return null; }
+    let P;
+    if (st.t === 'Payment') {
+      // el cobro descargó la CxC por defecto por d.th (alivio exacto): se devuelve a la por defecto y se descarga la de Magaya
+      P = [{ num: def, h: d.th, f: d.tf, ent: d.entity, desc: 'Reclasificación CxC (cobro)' }, { num: mag, h: -d.th, f: -d.tf, ent: d.entity, desc: 'Reclasificación CxC (cobro)' }];
+    } else {
+      let ht = st.ht;
+      if (ht == null) {
+        const q = await this.qbo.query(`select Id, HomeTotalAmt, TotalAmt from ${st.t} where Id = '${st.id}'`);
+        ht = q.length ? Math.round(Number(q[0].HomeTotalAmt ?? q[0].TotalAmt) * 100) : null;
+        if (ht == null) throw new QpError('rc_sin_doc', `${st.t} ${st.id} no se encontró en QBO`);
+      }
+      const sg = st.t === 'Invoice' ? 1 : -1; // factura QBO: CxC al debe; nota de crédito QBO: al haber (Magaya mueve igual)
+      const th = Math.abs(st.h ?? d.th), tf = Math.abs(st.f ?? d.tf), hq = Math.abs(ht);
+      P = [{ num: mag, h: sg * th, f: sg * tf, ent: d.entity, desc: 'Reclasificación CxC' }, { num: def, h: -sg * hq, f: -sg * tf, ent: d.entity, desc: 'Reclasificación CxC' }];
+      if (hq !== th) P.push({ num: QP_FX_QBO, h: sg * (hq - th), f: sg * (hq - th), ent: null, desc: 'Redondeo TC de QBO' });
+    }
+    const ids = await this.comoAsiento(d, P, 'RC');
+    await this.estado.put(k, { ...st, rc: ids });
+    return ids;
   }
 
   async compra(d, tipo) {
@@ -278,6 +314,7 @@ export class QpCargador {
     if (this.ck(d.bank)) p.DepositToAccountRef = { value: this.cuenta(this.ck(d.bank)).Id };
     const r = await this.qbo.create('Payment', p, __reqId('doc', d.guid));
     await this.guardar(d, 'Payment', r.Id, { R });
+    await this.reclasificarCxc(d);
     return 'creado';
   }
 
@@ -383,10 +420,10 @@ export class QpCargador {
   }
 
   // Publica un libro mayor como 1 asiento PEN + 1 asiento por moneda extranjera (+ ajustes solo-soles).
-  async comoAsiento(d) {
-    const P = this.asientoDe(d);
+  async comoAsiento(d, P0 = null, pre = '') {
+    const P = P0 || this.asientoDe(d);
     let sh = P.reduce((t, x) => t + x.h, 0);
-    if (sh !== 0 && d.cur !== QP_HOME && (d.rt === 'Payment' || d.rt === 'Check' || d.rt === 'RefundPayment' || d.rt === 'Deposit')) {
+    if (!P0 && sh !== 0 && d.cur !== QP_HOME && (d.rt === 'Payment' || d.rt === 'Check' || d.rt === 'RefundPayment' || d.rt === 'Deposit')) {
       // Magaya descarga CxC/CxP al TC de la factura y el banco al TC del pago: la diferencia la
       // lleva Magaya a su cuenta de sistema "Exchange Gains and Losses" (diferencia de cambio realizada).
       const fd = P.filter((x) => this.curCuenta(x.num) !== QP_HOME).reduce((t, x) => t + (x.f || 0), 0);
@@ -421,11 +458,12 @@ export class QpCargador {
       if (!lineas.length) return;
       // Un documento Magaya puede ser varios asientos QBO: cada parte queda guardada al crearse (si la corrida se corta,
       // al reintentar no se duplica). Número: el 1º lleva el de Magaya; los demás, número-2, número-3...
+      rol = pre + rol;
       const kp = `parte|${d.guid}|${rol}`;
       const ya = await this.estado.get(kp);
       if (ya) { ids.push(ya.id); return; }
       const p = { TxnDate: d.date, PrivateNote: __nota(d, rol), Line: lineas };
-      const num = d.number ? (ids.length ? __docnum(`${d.number}-${ids.length + 1}`) : __docnum(d.number)) : null;
+      const num = d.number ? (pre ? __docnum(`${d.number}-${pre}${ids.length + 1}`) : ids.length ? __docnum(`${d.number}-${ids.length + 1}`) : __docnum(d.number)) : null;
       if (num) {
         // Números repetidos en Magaya (p. ej. cheques de distintos bancos con el mismo número): se prueba el número,
         // luego número-<rol> y al final número-<guid>. Si una parte creada antes y no guardada lleva nuestra marca
@@ -492,6 +530,7 @@ export class QpCargador {
     if (puenteNeto) L.push(await lineaJE({ num: QP_PUENTE_NUM, cta: puente, desc: 'Puente TC Magaya' }, puenteNeto, QP_HOME));
     await crear('', QP_HOME, null, L);
     if (!ids.length) throw new QpError('sin_lineas', 'documento sin montos');
+    if (P0) return ids;
     await this.guardar(d, 'JournalEntry', ids[ids.length - 1], { ids, asiento: true });
     return 'creado';
   }

@@ -205,6 +205,21 @@ async function __qpCorrer({ desde, hasta, limiteMs, avanzarCursor = false, log =
     }
     const t0 = Date.now();
     const resumen = { inicio: new Date().toISOString(), ventanas: [], pendientesAntes: (cfg.pendientes || []).length };
+    // 0) reclasificación de CxC de documentos ya creados sin ella (facturas, notas de crédito y cobros nativos)
+    {
+      const faltan = [];
+      for (const [k, v] of estado.map) if (k.startsWith('doc|') && v && !v.rc && ['Invoice', 'CreditMemo', 'Payment'].includes(v.t)) faltan.push(k.split('|')[1]);
+      resumen.rcFaltan = faltan.length; resumen.rcHechos = 0; resumen.rcErr = [];
+      for (let i = 0; i < faltan.length && Date.now() - t0 < limiteMs / 2; i += 100) {
+        const lote = faltan.slice(i, i + 100);
+        const ps = {}; lote.forEach((g, j) => { ps['g' + j] = [__mssqlQP.NVarChar(80), g]; });
+        for (const r of await __qpFilas(`guid IN (${lote.map((_, j) => '@g' + j).join(',')})`, ps)) {
+          try { const d = qpParse(r); if (await L.reclasificarCxc(d)) resumen.rcHechos++; }
+          catch (e) { if (resumen.rcErr.length < 20) resumen.rcErr.push({ guid: r.guid, e: String(e.message || e).slice(0, 300) }); }
+        }
+        await estado.flush();
+      }
+    }
     // 1) pendientes de corridas anteriores (dependían de algo no cargado)
     const pend = cfg.pendientes || [];
     if (pend.length) {
@@ -272,10 +287,12 @@ async function __qpCuadre(desde, hasta) {
   const estado = new __QpEstado(); await estado.cargar();
   const L = new QpCargador({ qbo: { query: async () => [], create: async () => ({}) }, estado });
   L.cuentas = new Map(); L.curCuenta = () => 'PEN'; L.esAR = () => false; L.esAP = () => false;
-  const filas = await __qpFilas('range_day >= @d AND range_day <= @h', { d: [__mssqlQP.VarChar(10), desde], h: [__mssqlQP.VarChar(10), hasta] });
+  // range_day = inicio de la ventana de extracción (7 días): se lee una semana antes y se filtra por la FECHA del documento
+  const filas = await __qpFilas('range_day >= @d AND range_day <= @h', { d: [__mssqlQP.VarChar(10), __qpDia(desde, -7)], h: [__mssqlQP.VarChar(10), hasta] });
   const mag = {}, cargado = {}; let docs = 0, anulados = 0, sinCargar = [], errores = [];
   for (const r of filas) {
     let d; try { d = qpParse(r); } catch (e) { errores.push({ guid: r.guid, e: String(e.message || e) }); continue; }
+    if (d.date < desde || d.date > hasta) continue;
     if (d.void) { anulados++; continue; }
     docs++;
     const hit = await estado.get(`doc|${d.guid}|`);
@@ -284,6 +301,46 @@ async function __qpCuadre(desde, hasta) {
     catch (e) { errores.push({ guid: d.guid, rt: d.rt, num: d.number, e: String(e.message || e) }); }
   }
   return { desde, hasta, docs, anulados, sinCargar: sinCargar.length, sinCargarMuestra: sinCargar.slice(0, 15), errores: errores.slice(0, 40), magayaCentavos: mag, cargadoCentavos: cargado };
+}
+
+// Comparación contra QuickBooks: Balance de comprobación de QBO (Id -> número Magaya) vs mayor de Magaya en soles.
+// Cuentas de balance: acumulado hasta "hasta"; de resultados: desde el 1-ene del año de "hasta" (igual que el reporte de QBO).
+async function __qpComparar(hasta) {
+  await __qpAsegurar();
+  const desdePL = hasta.slice(0, 4) + '-01-01';
+  const qbo = new __QpQbo(await __qpConectar());
+  const estado = new __QpEstado(); await estado.cargar();
+  const C = new QpCargador({ qbo, estado }); await C.cargarCatalogos();
+  const idKey = new Map(); const tipo = new Map();
+  for (const [k, a] of C.cuentas) { if (!idKey.has(a.Id) || !String(idKey.get(a.Id)).match(/^\d/)) idKey.set(a.Id, k); tipo.set(k, a.type); }
+  const PL = new Set(['Income', 'Other Income', 'Expense', 'Other Expense', 'Cost of Goods Sold']);
+  const rep = await qbo.reporte('TrialBalance', { start_date: desdePL, end_date: hasta, accounting_method: 'Accrual' });
+  const q = {}; const sinMapa = [];
+  const num = (v) => Math.round(Number(String(v || '0').replace(/,/g, '')) * 100) || 0;
+  const recorrer = (rows) => { for (const r of rows || []) {
+    if (r.Rows) recorrer(r.Rows.Row);
+    if (r.type === 'Data' && r.ColData) { const c = r.ColData; const k = idKey.get(String(c[0].id)) || ('QBO:' + c[0].id + ' ' + c[0].value); q[k] = (q[k] || 0) + num(c[1].value) - num(c[2].value); if (!idKey.has(String(c[0].id))) sinMapa.push(c[0].value); }
+  } };
+  recorrer(rep?.Rows?.Row);
+  const Lm = new QpCargador({ qbo: { query: async () => [], create: async () => ({}) }, estado });
+  Lm.cuentas = new Map(); Lm.curCuenta = () => 'PEN'; Lm.esAR = () => false; Lm.esAP = () => false;
+  const filas = await __qpFilas('range_day <= @h', { h: [__mssqlQP.VarChar(10), hasta] });
+  const mag = {}, car = {}; let docs = 0, sinCargar = 0; const errores = [];
+  for (const r of filas) {
+    let d; try { d = qpParse(r); } catch (e) { errores.push({ guid: r.guid, e: String(e.message || e) }); continue; }
+    if (d.void || d.date > hasta) continue;
+    docs++;
+    const hit = await estado.get(`doc|${d.guid}|`); if (!hit) sinCargar++;
+    try { for (const [k, h] of __qpMayor(d, Lm)) { if (PL.has(tipo.get(k)) && d.date < desdePL) continue; mag[k] = (mag[k] || 0) + h; if (hit) car[k] = (car[k] || 0) + h; } }
+    catch (e) { errores.push({ guid: d.guid, rt: d.rt, num: d.number, e: String(e.message || e) }); }
+  }
+  const ks = new Set([...Object.keys(q), ...Object.keys(mag)]);
+  const dif = [];
+  for (const k of ks) { const a = q[k] || 0, b = car[k] || 0, m = mag[k] || 0; if (a !== b || b !== m) dif.push({ k, tipo: tipo.get(k) || null, qbo: a, cargado: b, magaya: m, qboMenosCargado: a - b }); }
+  dif.sort((x, y) => Math.abs(y.qboMenosCargado) - Math.abs(x.qboMenosCargado));
+  const sum = (o, f) => Object.entries(o).filter(([k]) => f(tipo.get(k))).reduce((t, [, v]) => t + v, 0);
+  const res = (o) => ({ ingresos: sum(o, (t) => t === 'Income' || t === 'Other Income'), costo: sum(o, (t) => t === 'Cost of Goods Sold'), gastos: sum(o, (t) => t === 'Expense' || t === 'Other Expense'), cxc: sum(o, (t) => t === 'Accounts Receivable'), cxp: sum(o, (t) => t === 'Accounts Payable') });
+  return { hasta, desdePL, docs, sinCargar, cuentasIguales: ks.size - dif.length, cuentasConDiferencia: dif.length, totales: { qbo: res(q), cargado: res(car), magaya: res(mag) }, sinMapa: sinMapa.slice(0, 20), errores: errores.slice(0, 20), dif: dif.slice(0, 80) };
 }
 
 const __qpPausados = (process.env.TIMERS_PAUSADOS ?? '').split(',').map((x) => x.trim()).filter(Boolean);
@@ -347,6 +404,10 @@ __appQP.http('qbo-peru', {
         const filas = gs.length ? await __qpFilas(`guid IN (${gs.map((_, j) => '@g' + j).join(',')})`, ps) : [];
         const max = Math.min(Number(body.maxXml) || 6000, 60000);
         return { jsonBody: filas.map((r) => { let d = null; try { d = qpParse(r); } catch (e) { d = { error: String(e.message || e) }; } return { guid: r.guid, tx_type: r.tx_type, number: r.number, range_day: r.range_day, d, xml: String(r.xml || '').slice(0, max) }; }) };
+      }
+      if (body.accion === 'comparar') {
+        if (!fecha(body.hasta)) return { status: 400, jsonBody: { error: 'hasta (YYYY-MM-DD)' } };
+        return { jsonBody: await __qpComparar(body.hasta) };
       }
       if (body.accion === 'estado_clave') {
         const estado = new __QpEstado(); await estado.cargar();
