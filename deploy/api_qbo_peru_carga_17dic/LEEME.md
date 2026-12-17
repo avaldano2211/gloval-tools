@@ -115,3 +115,7 @@
 - tasa_imposible ya no frena: Bill/VendorCredit sin tasa exacta usan la tasa de la línea más grande y la diferencia de soles por línea va en un asiento "AJ" (cuenta de la línea contra la CxP del proveedor). En asientos, líneas con dólares sin soles (h=0) van a tasa ~0 y líneas sin tasa exacta llevan ajuste solo-soles (+0,01/-0,01 contra la puente).
 - Barrido usa hasta la mitad de la corrida (antes 1/4).
 - Zip: api_qbo_peru_carga17_17dic.zip (= carga16b + carga17). Reversa: api_qbo_peru_carga16b_17dic.zip.
+
+## carga18 (17-dic)
+- Desde ago-2025 Magaya usa cuentas de sistema "Ocean/Air/Ground Freight Income/Cost" (QBO 266-271), subcuentas de 104/105 inactivas: QBO rechazaba la reactivación ("Active el cuenta principal primero") y eso trababa TODA la corrida (1.663 errores 17:21Z). Ahora se reactiva primero la cuenta padre; si una reactivación falla solo fallan los documentos que usan esa cuenta (cuenta_inactiva).
+- Zip api_qbo_peru_carga18_17dic.zip (= carga17 + esto). Reversa: api_qbo_peru_carga17_17dic.zip.
