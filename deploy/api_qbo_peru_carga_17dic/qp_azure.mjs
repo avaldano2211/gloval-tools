@@ -110,19 +110,25 @@ async function __qpConectar(forzar = false) {
 
 // ---------------------------------------------------------------- cliente QBO
 class __QpQbo {
-  constructor(conn) { this.c = conn; this.llamadas = 0; }
+  constructor(conn) { this.c = conn; this.llamadas = 0; this.stats = {}; this.ms = 0; }
   async http(method, path, params = {}, body) {
     const qs = new URLSearchParams({ ...params, minorversion: '75' }).toString();
     let refrescado = false;
     for (let i = 0; i < 7; i++) {
       this.llamadas++;
+      const t0 = Date.now();
       const res = await fetch(`${this.c.base}/v3/company/${this.c.realm}/${path}?${qs}`, {
         method, headers: { Authorization: `Bearer ${this.c.token}`, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
         body: body ? JSON.stringify(body) : undefined,
       });
+      this.ms += Date.now() - t0;
+      const sk = `${method} ${path.split('/')[0]} ${res.status}`; this.stats[sk] = (this.stats[sk] || 0) + 1;
       if (res.ok) return res.json();
       if (res.status === 401 && !refrescado) { refrescado = true; this.c = await __qpConectar(true); continue; }
-      if (res.status === 429 || res.status >= 500) { await new Promise((r) => setTimeout(r, Math.min(30000, 1000 * 2 ** i))); continue; }
+      if (res.status === 429 || res.status >= 500) {
+        const ra = Number(res.headers.get('retry-after')) * 1000;
+        await new Promise((r) => setTimeout(r, ra > 0 ? Math.min(ra, 60000) : Math.min(30000, 1000 * 2 ** i))); continue;
+      }
       const txt = (await res.text()).slice(0, 700);
       throw new QpError('qbo_' + res.status, `${path}: ${txt}`);
     }
@@ -247,7 +253,8 @@ async function __qpCorrer({ desde, hasta, limiteMs, avanzarCursor = false, log =
     resumen.fin = new Date().toISOString();
     resumen.res = { ...L.res, errs: undefined };
     resumen.pendientes = sigue.length;
-    resumen.llamadasQbo = qbo.llamadas;
+    resumen.pendientesDet = sigue.slice(0, 60).map((g) => ({ g, m: (L.esperaMsg || {})[g] || null }));
+    resumen.llamadasQbo = qbo.llamadas; resumen.qboStats = qbo.stats; resumen.qboMs = qbo.ms; resumen.msTotal = Date.now() - t0;
     resumen.errs = L.res.errs.slice(0, 200);
     await __qpEscribirJson(`corridas/${resumen.inicio.replace(/[:.]/g, '-')}.json`, resumen);
     await __qpEscribirJson('ultima.json', resumen);
@@ -332,6 +339,14 @@ __appQP.http('qbo-peru', {
       if (body.accion === 'cuadre') {
         if (!fecha(body.desde) || !fecha(body.hasta)) return { status: 400, jsonBody: { error: 'desde, hasta' } };
         return { jsonBody: await __qpCuadre(body.desde, body.hasta) };
+      }
+      if (body.accion === 'doc') {
+        // Solo lectura: fila(s) crudas de Magaya PE por GUID + documento interpretado
+        const gs = (body.guids || [body.guid]).filter(Boolean).slice(0, 20);
+        const ps = {}; gs.forEach((g, j) => { ps['g' + j] = [__mssqlQP.NVarChar(80), String(g)]; });
+        const filas = gs.length ? await __qpFilas(`guid IN (${gs.map((_, j) => '@g' + j).join(',')})`, ps) : [];
+        const max = Math.min(Number(body.maxXml) || 6000, 60000);
+        return { jsonBody: filas.map((r) => { let d = null; try { d = qpParse(r); } catch (e) { d = { error: String(e.message || e) }; } return { guid: r.guid, tx_type: r.tx_type, number: r.number, range_day: r.range_day, d, xml: String(r.xml || '').slice(0, max) }; }) };
       }
       if (body.accion === 'estado_clave') {
         const estado = new __QpEstado(); await estado.cargar();

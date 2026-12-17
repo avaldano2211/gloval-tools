@@ -161,7 +161,7 @@ export class QpCargador {
       this.res.creados++;
       return r;
     } catch (e) {
-      if (e instanceof QpEspera) { this.res.esperas++; return 'espera'; }
+      if (e instanceof QpEspera) { this.res.esperas++; (this.esperaMsg ||= {})[row.guid] = `${d.rt} ${d.number} ${d.date}: ${String(e.message || e).slice(0, 200)}`; return 'espera'; }
       return this.err(d.guid, d.rt, e.code || 'error', String(e.message || e), d);
     }
   }
@@ -427,15 +427,20 @@ export class QpCargador {
       const p = { TxnDate: d.date, PrivateNote: __nota(d, rol), Line: lineas };
       const num = d.number ? (ids.length ? __docnum(`${d.number}-${ids.length + 1}`) : __docnum(d.number)) : null;
       if (num) {
-        p.DocNumber = num;
-        // parte creada en una corrida anterior que no alcanzó a guardarse (misma marca MAGAYA-PE:<guid>#<rol>)
-        const ex = await this.qbo.query(`select Id, PrivateNote from JournalEntry where DocNumber = '${num.replace(/'/g, "\\'")}'`);
-        const hit = ex.find((x) => String(x.PrivateNote || '').startsWith(QP_MARCA + d.guid + (rol ? '#' + rol : '') + ' '));
-        if (hit) { await this.estado.put(kp, { id: hit.Id }); ids.push(hit.Id); return; }
-        if (ex.length) p.DocNumber = __docnum(`${d.number}-${rol || 'S'}`);
+        // Números repetidos en Magaya (p. ej. cheques de distintos bancos con el mismo número): se prueba el número,
+        // luego número-<rol> y al final número-<guid>. Si una parte creada antes y no guardada lleva nuestra marca
+        // (MAGAYA-PE:<guid>#<rol>), se reutiliza.
+        const cands = [num, __docnum(`${d.number}-${rol || 'S'}`), __docnum(`${String(d.number).slice(0, 12)}-${d.guid.replace(/-/g, '').slice(0, 8)}`)];
+        p.DocNumber = cands[cands.length - 1];
+        for (const c of cands) {
+          const ex = await this.qbo.query(`select Id, PrivateNote from JournalEntry where DocNumber = '${c.replace(/'/g, "\\'")}'`);
+          const hit = ex.find((x) => String(x.PrivateNote || '').startsWith(QP_MARCA + d.guid + (rol ? '#' + rol : '') + ' '));
+          if (hit) { await this.estado.put(kp, { id: hit.Id }); ids.push(hit.Id); return; }
+          if (!ex.length) { p.DocNumber = c; break; }
+        }
       }
       if (cur !== QP_HOME) { p.CurrencyRef = { value: cur }; p.ExchangeRate = R; }
-      const r = await this.qbo.create('JournalEntry', p, __reqId('doc', d.guid, rol));
+      const r = await this.qbo.create('JournalEntry', p, __reqId('doc', d.guid, rol, p.DocNumber || ''));
       await this.estado.put(kp, { id: r.Id });
       ids.push(r.Id);
     };

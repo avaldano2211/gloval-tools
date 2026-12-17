@@ -359,7 +359,7 @@ class QpCargador {
       this.res.creados++;
       return r;
     } catch (e) {
-      if (e instanceof QpEspera) { this.res.esperas++; return 'espera'; }
+      if (e instanceof QpEspera) { this.res.esperas++; (this.esperaMsg ||= {})[row.guid] = `${d.rt} ${d.number} ${d.date}: ${String(e.message || e).slice(0, 200)}`; return 'espera'; }
       return this.err(d.guid, d.rt, e.code || 'error', String(e.message || e), d);
     }
   }
@@ -625,15 +625,20 @@ class QpCargador {
       const p = { TxnDate: d.date, PrivateNote: __nota(d, rol), Line: lineas };
       const num = d.number ? (ids.length ? __docnum(`${d.number}-${ids.length + 1}`) : __docnum(d.number)) : null;
       if (num) {
-        p.DocNumber = num;
-        // parte creada en una corrida anterior que no alcanzó a guardarse (misma marca MAGAYA-PE:<guid>#<rol>)
-        const ex = await this.qbo.query(`select Id, PrivateNote from JournalEntry where DocNumber = '${num.replace(/'/g, "\\'")}'`);
-        const hit = ex.find((x) => String(x.PrivateNote || '').startsWith(QP_MARCA + d.guid + (rol ? '#' + rol : '') + ' '));
-        if (hit) { await this.estado.put(kp, { id: hit.Id }); ids.push(hit.Id); return; }
-        if (ex.length) p.DocNumber = __docnum(`${d.number}-${rol || 'S'}`);
+        // Números repetidos en Magaya (p. ej. cheques de distintos bancos con el mismo número): se prueba el número,
+        // luego número-<rol> y al final número-<guid>. Si una parte creada antes y no guardada lleva nuestra marca
+        // (MAGAYA-PE:<guid>#<rol>), se reutiliza.
+        const cands = [num, __docnum(`${d.number}-${rol || 'S'}`), __docnum(`${String(d.number).slice(0, 12)}-${d.guid.replace(/-/g, '').slice(0, 8)}`)];
+        p.DocNumber = cands[cands.length - 1];
+        for (const c of cands) {
+          const ex = await this.qbo.query(`select Id, PrivateNote from JournalEntry where DocNumber = '${c.replace(/'/g, "\\'")}'`);
+          const hit = ex.find((x) => String(x.PrivateNote || '').startsWith(QP_MARCA + d.guid + (rol ? '#' + rol : '') + ' '));
+          if (hit) { await this.estado.put(kp, { id: hit.Id }); ids.push(hit.Id); return; }
+          if (!ex.length) { p.DocNumber = c; break; }
+        }
       }
       if (cur !== QP_HOME) { p.CurrencyRef = { value: cur }; p.ExchangeRate = R; }
-      const r = await this.qbo.create('JournalEntry', p, __reqId('doc', d.guid, rol));
+      const r = await this.qbo.create('JournalEntry', p, __reqId('doc', d.guid, rol, p.DocNumber || ''));
       await this.estado.put(kp, { id: r.Id });
       ids.push(r.Id);
     };
@@ -808,19 +813,25 @@ async function __qpConectar(forzar = false) {
 
 // ---------------------------------------------------------------- cliente QBO
 class __QpQbo {
-  constructor(conn) { this.c = conn; this.llamadas = 0; }
+  constructor(conn) { this.c = conn; this.llamadas = 0; this.stats = {}; this.ms = 0; }
   async http(method, path, params = {}, body) {
     const qs = new URLSearchParams({ ...params, minorversion: '75' }).toString();
     let refrescado = false;
     for (let i = 0; i < 7; i++) {
       this.llamadas++;
+      const t0 = Date.now();
       const res = await fetch(`${this.c.base}/v3/company/${this.c.realm}/${path}?${qs}`, {
         method, headers: { Authorization: `Bearer ${this.c.token}`, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
         body: body ? JSON.stringify(body) : undefined,
       });
+      this.ms += Date.now() - t0;
+      const sk = `${method} ${path.split('/')[0]} ${res.status}`; this.stats[sk] = (this.stats[sk] || 0) + 1;
       if (res.ok) return res.json();
       if (res.status === 401 && !refrescado) { refrescado = true; this.c = await __qpConectar(true); continue; }
-      if (res.status === 429 || res.status >= 500) { await new Promise((r) => setTimeout(r, Math.min(30000, 1000 * 2 ** i))); continue; }
+      if (res.status === 429 || res.status >= 500) {
+        const ra = Number(res.headers.get('retry-after')) * 1000;
+        await new Promise((r) => setTimeout(r, ra > 0 ? Math.min(ra, 60000) : Math.min(30000, 1000 * 2 ** i))); continue;
+      }
       const txt = (await res.text()).slice(0, 700);
       throw new QpError('qbo_' + res.status, `${path}: ${txt}`);
     }
@@ -945,7 +956,8 @@ async function __qpCorrer({ desde, hasta, limiteMs, avanzarCursor = false, log =
     resumen.fin = new Date().toISOString();
     resumen.res = { ...L.res, errs: undefined };
     resumen.pendientes = sigue.length;
-    resumen.llamadasQbo = qbo.llamadas;
+    resumen.pendientesDet = sigue.slice(0, 60).map((g) => ({ g, m: (L.esperaMsg || {})[g] || null }));
+    resumen.llamadasQbo = qbo.llamadas; resumen.qboStats = qbo.stats; resumen.qboMs = qbo.ms; resumen.msTotal = Date.now() - t0;
     resumen.errs = L.res.errs.slice(0, 200);
     await __qpEscribirJson(`corridas/${resumen.inicio.replace(/[:.]/g, '-')}.json`, resumen);
     await __qpEscribirJson('ultima.json', resumen);
@@ -1030,6 +1042,14 @@ __appQP.http('qbo-peru', {
       if (body.accion === 'cuadre') {
         if (!fecha(body.desde) || !fecha(body.hasta)) return { status: 400, jsonBody: { error: 'desde, hasta' } };
         return { jsonBody: await __qpCuadre(body.desde, body.hasta) };
+      }
+      if (body.accion === 'doc') {
+        // Solo lectura: fila(s) crudas de Magaya PE por GUID + documento interpretado
+        const gs = (body.guids || [body.guid]).filter(Boolean).slice(0, 20);
+        const ps = {}; gs.forEach((g, j) => { ps['g' + j] = [__mssqlQP.NVarChar(80), String(g)]; });
+        const filas = gs.length ? await __qpFilas(`guid IN (${gs.map((_, j) => '@g' + j).join(',')})`, ps) : [];
+        const max = Math.min(Number(body.maxXml) || 6000, 60000);
+        return { jsonBody: filas.map((r) => { let d = null; try { d = qpParse(r); } catch (e) { d = { error: String(e.message || e) }; } return { guid: r.guid, tx_type: r.tx_type, number: r.number, range_day: r.range_day, d, xml: String(r.xml || '').slice(0, max) }; }) };
       }
       if (body.accion === 'estado_clave') {
         const estado = new __QpEstado(); await estado.cargar();
