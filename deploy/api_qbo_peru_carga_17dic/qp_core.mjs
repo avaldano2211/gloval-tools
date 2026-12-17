@@ -92,6 +92,7 @@ export function qpParse(row) {
   lineas('DepositLines', 'DepositLine', 'DepositAmount');
   lineas('PaymentLines', 'PaymentLine', 'PaymentAmount');
   for (const pi of (r.PaymentItems && r.PaymentItems.PaymentItem) || []) {
+    if (!__qpC(pi.AmountPaid) && !__qpC(pi.AmountPaidInCurrency)) continue; // aplicación en 0 (p. ej. a una factura en 0): no mueve nada
     doc.apps.push({ guid: __qpTxt(pi.ItemPaidGUID), type: __qpTxt(pi.Type), number: __qpTxt(pi.Number) || '',
       h: __qpC(pi.AmountPaid), f: __qpC(pi.AmountPaidInCurrency), date: __qpDate(pi.CreatedOn) });
   }
