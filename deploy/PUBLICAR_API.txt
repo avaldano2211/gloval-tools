@@ -1,1 +1,1 @@
-deploy/api_pricing_correos_16dic/api_pricing_correos_16dic.zip
+deploy/api_qbo_pe_connect_17dic/api_qbo_pe_connect_17dic.zip
