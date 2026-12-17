@@ -208,7 +208,7 @@ async function __qpCorrer({ desde, hasta, limiteMs, avanzarCursor = false, log =
     // 0) reclasificación de CxC de documentos ya creados sin ella (facturas, notas de crédito y cobros nativos)
     {
       const faltan = [];
-      for (const [k, v] of estado.map) if (k.startsWith('doc|') && v && !v.rc && ['Invoice', 'CreditMemo', 'Payment'].includes(v.t)) faltan.push(k.split('|')[1]);
+      for (const [k, v] of estado.map) if (k.startsWith('doc|') && v && (!v.rc || (v.rc === 'no' && v.rv !== 2)) && ['Invoice', 'CreditMemo', 'Payment'].includes(v.t)) faltan.push(k.split('|')[1]);
       resumen.rcFaltan = faltan.length; resumen.rcHechos = 0; resumen.rcErr = [];
       for (let i = 0; i < faltan.length && Date.now() - t0 < limiteMs / 2; i += 100) {
         const lote = faltan.slice(i, i + 100);

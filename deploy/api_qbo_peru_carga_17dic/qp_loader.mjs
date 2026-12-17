@@ -229,7 +229,7 @@ export class QpCargador {
     if (d.due && tipo === 'Invoice') p.DueDate = d.due;
     if (this.ck(d.hdr) && this.esAR(this.ck(d.hdr))) p.ARAccountRef = { value: this.cuenta(this.ck(d.hdr)).Id };
     const r = await this.qbo.create(tipo, p, __reqId('doc', d.guid));
-    await this.guardar(d, tipo, r.Id, { R, f: flip ? -d.tf : d.tf, h: flip ? -d.th : d.th, ht: r.HomeTotalAmt != null ? Math.round(Number(r.HomeTotalAmt) * 100) : null });
+    await this.guardar(d, tipo, r.Id, { R, f: flip ? -d.tf : d.tf, h: flip ? -d.th : d.th, ht: r.HomeTotalAmt != null ? Math.round(Number(r.HomeTotalAmt) * 100) : null, ar: r.ARAccountRef?.value || null });
     await this.reclasificarCxc(d);
     return 'creado';
   }
@@ -239,29 +239,44 @@ export class QpCargador {
   async reclasificarCxc(d) {
     const k = `doc|${d.guid}|`;
     const st = await this.estado.get(k);
-    if (!st || st.rc || !['Invoice', 'CreditMemo', 'Payment'].includes(st.t)) return null;
+    if (!st || !['Invoice', 'CreditMemo', 'Payment'].includes(st.t)) return null;
+    if (st.rc && (st.rc !== 'no' || st.rv === 2)) return null;
     const mag = this.ck(d.hdr);
-    const defId = QP_CXC_DEFECTO[d.cur];
+    // CxC que QBO usó de verdad (QBO no respeta ARAccountRef): la de la respuesta al crear, o se lee el documento
+    let q0 = null;
+    let defId = st.ar || null;
+    if (!defId || (st.t !== 'Payment' && st.ht == null)) {
+      const q = await this.qbo.query(`select * from ${st.t} where Id = '${st.id}'`);
+      q0 = q[0] || null;
+      if (!q0) throw new QpError('rc_sin_doc', `${st.t} ${st.id} no se encontró en QBO`);
+      defId = defId || q0.ARAccountRef?.value || QP_CXC_DEFECTO[d.cur];
+    }
     let def = null; for (const [kk, a] of this.cuentas) if (a.Id === defId && /^\d/.test(kk)) { def = kk; break; }
-    if (!mag || !def || !this.esAR(mag) || this.cuenta(mag).Id === defId || this.curCuenta(mag) !== this.curCuenta(def)) { await this.estado.put(k, { ...st, rc: 'no' }); return null; }
+    if (mag && def && this.esAR(mag) && this.cuenta(mag).Id === defId && st.t !== 'Payment') {
+      // misma CxC: solo se corrige el redondeo de soles de QBO (QBO calcula los soles con su tasa redondeada)
+      const ht = st.ht ?? (q0 ? Math.round(Number(q0.HomeTotalAmt ?? q0.TotalAmt) * 100) : null);
+      const sg = st.t === 'Invoice' ? 1 : -1, th = Math.abs(st.h ?? d.th), hq = Math.abs(ht ?? th);
+      if (ht != null && hq !== th && Math.abs(hq - th) <= 100) {
+        const ids = await this.comoAsiento(d, [{ num: mag, h: sg * (th - hq), f: 0, ent: d.entity, desc: 'Redondeo TC de QBO' }, { num: QP_FX_QBO, h: -sg * (th - hq), f: 0, ent: null, desc: 'Redondeo TC de QBO' }], 'RC');
+        await this.estado.put(k, { ...st, ar: defId, rc: ids, rv: 2 });
+        return ids;
+      }
+    }
+    if (!mag || !def || !this.esAR(mag) || this.cuenta(mag).Id === defId || this.curCuenta(mag) !== this.curCuenta(def)) { await this.estado.put(k, { ...st, ar: defId, rc: 'no', rv: 2 }); return null; }
     let P;
     if (st.t === 'Payment') {
       // el cobro descargó la CxC por defecto por d.th (alivio exacto): se devuelve a la por defecto y se descarga la de Magaya
       P = [{ num: def, h: d.th, f: d.tf, ent: d.entity, desc: 'Reclasificación CxC (cobro)' }, { num: mag, h: -d.th, f: -d.tf, ent: d.entity, desc: 'Reclasificación CxC (cobro)' }];
     } else {
       let ht = st.ht;
-      if (ht == null) {
-        const q = await this.qbo.query(`select * from ${st.t} where Id = '${st.id}'`);
-        ht = q.length ? Math.round(Number(q[0].HomeTotalAmt ?? q[0].TotalAmt) * 100) : null;
-        if (ht == null) throw new QpError('rc_sin_doc', `${st.t} ${st.id} no se encontró en QBO`);
-      }
+      if (ht == null) ht = Math.round(Number(q0.HomeTotalAmt ?? q0.TotalAmt) * 100);
       const sg = st.t === 'Invoice' ? 1 : -1; // factura QBO: CxC al debe; nota de crédito QBO: al haber (Magaya mueve igual)
       const th = Math.abs(st.h ?? d.th), tf = Math.abs(st.f ?? d.tf), hq = Math.abs(ht);
       P = [{ num: mag, h: sg * th, f: sg * tf, ent: d.entity, desc: 'Reclasificación CxC' }, { num: def, h: -sg * hq, f: -sg * tf, ent: d.entity, desc: 'Reclasificación CxC' }];
       if (hq !== th) P.push({ num: QP_FX_QBO, h: sg * (hq - th), f: sg * (hq - th), ent: null, desc: 'Redondeo TC de QBO' });
     }
     const ids = await this.comoAsiento(d, P, 'RC');
-    await this.estado.put(k, { ...st, rc: ids });
+    await this.estado.put(k, { ...st, ar: defId, rc: ids, rv: 2 });
     return ids;
   }
 
@@ -314,7 +329,7 @@ export class QpCargador {
     p.ARAccountRef = { value: this.cuenta(this.ck(d.hdr)).Id };
     if (this.ck(d.bank)) p.DepositToAccountRef = { value: this.cuenta(this.ck(d.bank)).Id };
     const r = await this.qbo.create('Payment', p, __reqId('doc', d.guid));
-    await this.guardar(d, 'Payment', r.Id, { R });
+    await this.guardar(d, 'Payment', r.Id, { R, ar: r.ARAccountRef?.value || null });
     await this.reclasificarCxc(d);
     return 'creado';
   }

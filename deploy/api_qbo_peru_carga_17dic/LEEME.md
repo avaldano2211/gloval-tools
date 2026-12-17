@@ -37,3 +37,9 @@
 - Asientos con número repetido: dos candidatos más con el rol (`num6-guid8-rol`, `guid14-rol`); el cheque 41 (a693eefb) chocaba con su propia otra parte.
 - `comparar`: las filas del TrialBalance de QBO no traen type 'Data'; ahora se leen por ColData[0].id.
 - Reversa: PUBLICAR_API.txt → deploy/api_qbo_peru_carga_17dic/api_qbo_peru_carga6_17dic.zip
+
+## carga8 (17-dic ~05:5xZ) — parte de deploy/api_magaya_transaccion_17dic (otro hilo, = carga7 + magaya-archivo transaccion)
+- Armado: armar2.py <nombre> <zip base>: reemplaza solo el bloque QBO-PERU dentro de dist/index.js del zip base.
+- CxC: QBO NO respeta ARAccountRef y elige la CxC de la moneda por su cuenta (hoy la que tiene número 1211 / 1213, aunque se cambie quién la tiene). Ahora el cargador guarda la CxC REAL que QBO usó (ARAccountRef de la respuesta, o se lee el documento) y si no es la de Magaya hace el asiento RC con el cliente. Si es la misma, corrige el redondeo de soles de QBO (cuenta FX de sistema) para que la CxC quede con los soles exactos de Magaya.
+- Relleno: documentos ya cargados con rc 'no' sin rv=2 se revisan de nuevo (paso 0 de cada corrida, hasta la mitad del tiempo).
+- Reversa: PUBLICAR_API.txt → deploy/api_magaya_transaccion_17dic/api_magaya_transaccion_17dic.zip

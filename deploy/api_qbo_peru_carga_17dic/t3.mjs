@@ -10,7 +10,7 @@ cuentas.set('N:exchange gains and losses', { Id: 'AN:exchange gains and losses',
 cuentas.set('1211', { Id: 'A1211', type: 'Accounts Receivable', cur: 'USD', Name: '1211' }); cuentas.set('1213', { Id: 'A1213', type: 'Accounts Receivable', cur: 'PEN', Name: '1213' }); cuentas.set('N:qbo ganancias o perdidas de cambio', { Id: 'AFXQ', type: 'Other Expense', cur: 'PEN', Name: 'FXQ' });
 cuentas.set(QP_PUENTE_NUM, { Id: 'APUENTE', type: 'Other Current Asset', cur: 'PEN', Name: 'PUENTE' });
 const store = new Map(); let id = 0; const creados = [];
-const qbo = { update: async (t,p)=>({SyncToken:'2',Name:p.Name||'x'}), query: async () => [], create: async (t, p) => { const o = { Id: String(++id), t, p }; if (t === 'Invoice' || t === 'CreditMemo') { const R = p.ExchangeRate || 1; const T = p.Line.reduce((a, l) => a + Math.round(l.Amount * 100), 0); o.HomeTotalAmt = Math.round(T * R + 1e-9) / 100; } creados.push(o); return o; } };
+const qbo = { update: async (t,p)=>({SyncToken:'2',Name:p.Name||'x'}), query: async () => [], create: async (t, p) => { const o = { Id: String(++id), t, p }; if (t === 'Invoice' || t === 'CreditMemo') { const R = p.ExchangeRate || 1; const T = p.Line.reduce((a, l) => a + Math.round(l.Amount * 100), 0); o.HomeTotalAmt = Math.round(T * R + 1e-9) / 100; } if (['Invoice','CreditMemo','Payment'].includes(t)) o.ARAccountRef = { value: (p.CurrencyRef?.value || 'PEN') === 'USD' ? 'A1211' : 'A1213' }; creados.push(o); return o; } };
 const estado = { get: async (k) => store.get(k), put: async (k, v) => store.set(k, v) };
 const L = new QpCargador({ qbo, estado, dry: true });
 L.cuentas = cuentas; L.nombres = new Set();
