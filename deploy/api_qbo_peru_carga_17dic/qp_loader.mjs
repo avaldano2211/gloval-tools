@@ -40,6 +40,7 @@ export class QpCargador {
       create: async (t, p, rid) => { await this.reactivarPendientes(); return qbo.create(t, p, rid); } };
     this.estado = estado; this.log = log; this.dry = dry;
     this.reactivar = new Set();
+    this.sistemaIds = null; // Ids de facturas/NC que QBO contabilizó en la CxC de sistema (1211/1213)
     this.cuentas = null; // AcctNum -> {Id, AccountType, cur, Name}
     this.nombres = null; // nombres de entidades ya usados (minúsculas)
     this.res = { creados: 0, ya: 0, errores: 0, esperas: 0, porTipo: {}, errs: [] };
@@ -230,6 +231,7 @@ export class QpCargador {
     if (d.due && tipo === 'Invoice') p.DueDate = d.due;
     if (this.ck(d.hdr) && this.esAR(this.ck(d.hdr))) p.ARAccountRef = { value: this.cuenta(this.ck(d.hdr)).Id };
     const r = await this.qbo.create(tipo, p, __reqId('doc', d.guid));
+    if (this.sistemaIds) this.sistemaIds.add(String(r.Id));
     await this.guardar(d, tipo, r.Id, { R, f: flip ? -d.tf : d.tf, h: flip ? -d.th : d.th, ht: r.HomeTotalAmt != null ? Math.round(Number(r.HomeTotalAmt) * 100) : null, ar: r.ARAccountRef?.value || null });
     await this.reclasificarCxc(d);
     return 'creado';
@@ -270,11 +272,31 @@ export class QpCargador {
         return ids;
       }
     }
-    if (!mag || !def || !this.esAR(mag) || this.cuenta(mag).Id === defId || this.curCuenta(mag) !== this.curCuenta(def)) { await this.estado.put(k, { ...st, ar: defId, rc: 'no', rv: 3 }); return null; }
+    if (!mag || !def || !this.esAR(mag) || this.cuenta(mag).Id === defId || this.curCuenta(mag) !== this.curCuenta(def)) { await this.estado.put(k, { ...st, ar: defId, rc: 'no', rv: st.t === 'Payment' ? 4 : 3 }); return null; }
     let P;
     if (st.t === 'Payment') {
-      // el cobro descargó la CxC por defecto por d.th (alivio exacto): se devuelve a la por defecto y se descarga la de Magaya
-      P = [{ num: def, h: d.th, f: d.tf, ent: d.entity, desc: 'Reclasificación CxC (cobro)' }, { num: mag, h: -d.th, f: -d.tf, ent: d.entity, desc: 'Reclasificación CxC (cobro)' }];
+      // QBO descarga cada factura/NC aplicada en la CxC donde ESA factura quedó: la de sistema (1211/1213) si se creó
+      // después del intercambio de cuentas, o la vieja de sistema (582/224 = hoy 121200002/121300001) si es anterior.
+      // Se reparte el cobro por cuenta real y se lleva a la de Magaya lo que no esté ya en ella.
+      const q = (await this.qbo.query(`select * from Payment where Id = '${st.id}'`))[0];
+      if (!q) throw new QpError('rc_sin_doc', `Payment ${st.id} no se encontró en QBO`);
+      if (!this.sistemaIds) throw new QpError('rc_sin_mayor', 'falta el mayor de la CxC de sistema');
+      let fS = 0;
+      for (const l of q.Line || []) for (const lt of l.LinkedTxn || []) {
+        if (!['Invoice', 'CreditMemo'].includes(lt.TxnType)) continue;
+        if (this.sistemaIds.has(String(lt.TxnId))) fS += (lt.TxnType === 'CreditMemo' ? -1 : 1) * Math.round(Number(l.Amount) * 100);
+      }
+      const hS = fS === d.tf ? d.th : Math.round(d.th * fS / d.tf);
+      const viejoId = QP_CXC_DEFECTO[d.cur];
+      let viejo = null; for (const [kk, a] of this.cuentas) if (a.Id === viejoId && /^\d/.test(kk)) { viejo = kk; break; }
+      P = [];
+      const magId = this.cuenta(mag).Id;
+      for (const [num, id, h, f] of [[def, defId, hS, fS], [viejo, viejoId, d.th - hS, d.tf - fS]]) {
+        if ((!h && !f) || id === magId) continue;
+        if (!num) throw new QpError('rc_sin_cxc', `cuenta ${id} sin número`);
+        P.push({ num, h, f, ent: d.entity, desc: 'Reclasificación CxC (cobro)' }, { num: mag, h: -h, f: -f, ent: d.entity, desc: 'Reclasificación CxC (cobro)' });
+      }
+      if (!P.length) { await this.estado.put(k, { ...st, ar: defId, rc: 'no', rv: 4 }); return null; }
     } else {
       let ht = st.ht;
       if (ht == null) ht = Math.round(Number(q0.HomeTotalAmt ?? q0.TotalAmt) * 100);
@@ -284,7 +306,7 @@ export class QpCargador {
       if (hq !== th) P.push({ num: QP_FX_QBO, h: sg * (hq - th), f: sg * (hq - th), ent: null, desc: 'Redondeo TC de QBO' });
     }
     const ids = await this.comoAsiento(d, P, 'RC');
-    await this.estado.put(k, { ...st, ar: defId, rc: ids, rv: 3 });
+    await this.estado.put(k, { ...st, ar: defId, rc: ids, rv: st.t === 'Payment' ? 4 : 3 });
     return ids;
   }
 

@@ -214,6 +214,8 @@ async function __qpCorrer({ desde, hasta, limiteMs, avanzarCursor = false, log =
       const porId = new Map();
       for (const [k, v] of estado.map) if (k.startsWith('doc|') && v && v.id && ['Invoice', 'CreditMemo', 'Payment'].includes(v.t)) porId.set(`${v.t}|${v.id}`, k);
       const malos = new Set();
+      L.sistemaIds = new Set();
+      const pagosGL = new Set();
       for (const cur of ['USD', 'PEN']) {
         const rep = await qbo.reporte('GeneralLedger', { account: L.cxcSistema(cur), start_date: '2020-01-01', end_date: '2027-12-31', columns: 'txn_type,doc_num', accounting_method: 'Accrual' });
         const rec = (rows) => {
@@ -224,14 +226,18 @@ async function __qpCorrer({ desde, hasta, limiteMs, avanzarCursor = false, log =
             const v0 = String(c.value || '');
             const t = /factura|invoice/i.test(v0) ? 'Invoice' : /cr[ée]dito|credit/i.test(v0) ? 'CreditMemo' : /^(pago|payment)$/i.test(v0.trim()) ? 'Payment' : null;
             if (!t) continue;
+            if (t !== 'Payment') L.sistemaIds.add(String(c.id));
             const k = porId.get(`${t}|${c.id}`);
             if (!k) { resumen.rcSinEstado++; continue; }
             const v = estado.map.get(k);
-            if (!(v && v.rv >= 3)) malos.add(k);
+            if (t === 'Payment') { pagosGL.add(k); if (!(v && v.rv >= 4)) malos.add(k); }
+            else if (!(v && v.rv >= 3)) malos.add(k);
           }
         };
         rec(rep?.Rows?.Row);
       }
+      // cobros reclasificados con la regla de carga9 (todo el cobro desde 1211/1213): se rehacen con el reparto por factura
+      for (const [k, v] of estado.map) if (k.startsWith('doc|') && v && v.t === 'Payment' && v.rv === 3) malos.add(k);
       const faltan = [...malos].map((k) => k.split('|')[1]);
       resumen.rcFaltan = faltan.length;
       const borrarJE = async (id) => {
@@ -247,7 +253,7 @@ async function __qpCorrer({ desde, hasta, limiteMs, avanzarCursor = false, log =
           try {
             const k = `doc|${r.guid}|`;
             const st = estado.map.get(k);
-            if (!st || st.rv >= 3) continue;
+            if (!st || st.rv >= (st.t === 'Payment' ? 4 : 3)) continue;
             const viejos = new Set(Array.isArray(st.rc) ? st.rc.map(String) : []);
             const partes = [];
             for (const [kk, vv] of estado.map) if (kk.startsWith(`parte|${r.guid}|RC`)) { partes.push(kk); if (vv && vv.id) viejos.add(String(vv.id)); }

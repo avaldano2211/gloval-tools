@@ -52,3 +52,12 @@
 - Paso 0 del timer: lee el MAYOR (GeneralLedger) de 1211 y 1213; cada factura/NC/cobro ahí con rv < 3 se rehace:
   borra sus RC anteriores (y sus "parte|guid|RC*"), y crea el RC completo cuenta real → cuenta Magaya (+ redondeo TC).
 - Incluye el arreglo 2091fa9 (aplicaciones en 0 se ignoran).
+
+## carga10 (17-dic ~09:5xZ) — sobre carga9 (reversa = api_qbo_peru_carga9_17dic.zip)
+- HALLAZGO: un cobro (Payment) descarga cada factura aplicada en la CxC donde ESA factura quedó: 1211/1213 si es
+  posterior al intercambio de cuentas, 582/224 (= 121200002/121300001) si es anterior. carga9 reclasificaba el cobro
+  entero desde 1211 → residuo en 1211 (+152.182,34 al 31-may-2024).
+- reclasificarCxc (Payment): lee el cobro en QBO, reparte por factura aplicada (sistemaIds = facturas/NC que el mayor
+  de 1211/1213 muestra + las creadas en la corrida) y reclasifica a la cuenta Magaya solo lo que no esté ya en ella. rv 4.
+- Paso 0: rehace cobros del mayor de 1211/1213 con rv < 4 y todos los cobros rv 3 (hechos con la regla de carga9).
+- OJO: el reporte GeneralLedger de 593 incluye la subcuenta 614 (121100001, cuenta Magaya legítima).
