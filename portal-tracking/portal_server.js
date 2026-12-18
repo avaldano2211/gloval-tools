@@ -146,8 +146,68 @@ var __gtCOLS = `w.wr_number, w.shipper, w.consignee, w.carrier, w.tracking_numbe
   (SELECT MAX(x.n) FROM (SELECT COUNT(*) AS n FROM dbo.magaya_wr_attachments a WHERE a.wr_id = w.id AND a.is_photo = 1 AND a.storage_path IS NOT NULL
      UNION ALL SELECT COUNT(*) FROM dbo.wh_notices n2 CROSS APPLY OPENJSON(CASE WHEN ISJSON(n2.attachments) = 1 THEN n2.attachments END) WITH (kind NVARCHAR(20) '$.kind') j
        WHERE n2.wr_number = w.wr_number AND j.kind = N'FOTO') x) AS fotos,
+  LEFT(w.notes, 1200) AS notas,
   (SELECT TOP (1) n.invoice_status FROM dbo.wh_notices n WHERE n.wr_number = w.wr_number ORDER BY n.created_at DESC) AS factura,
+  (SELECT TOP (1) LEFT(n.tracking, 300) FROM dbo.wh_notices n WHERE n.wr_number = w.wr_number AND NULLIF(LTRIM(n.tracking), N'') IS NOT NULL AND n.tracking NOT LIKE N'88EE-%' ORDER BY n.created_at DESC) AS trk_aviso,
   (SELECT TOP (1) CONVERT(NVARCHAR(30), n.sent_at, 127) FROM dbo.wh_notices n WHERE n.wr_number = w.wr_number AND n.sent_at IS NOT NULL ORDER BY n.sent_at DESC) AS avisado`;
+// Tracking del camionero de los bultos y novedades de ingreso (UN / daño / embalaje) + días libres del perfil del cliente.
+// Las notas de Magaya traen texto interno (tarifas, contactos): al portal solo van las frases con palabras de novedad.
+var __gtKW = ["CORRID", "DAÑAD", "DANAD", "% ROTO", "% ROTA", "MOJAD", "ABIERT", "GOLPE", "MAL ESTADO", "DAMAGE", "CRUSH", "BROKEN", "HAZMAT", "DANGEROUS", "UN[0-9][0-9][0-9][0-9]", "UN [0-9][0-9][0-9][0-9]", "D_AS DE ALMACENAJE"];
+var __gtLIKE = (c) => "(" + __gtKW.map((k) => `UPPER(${c}) LIKE N'%${k.replace(/^%/, "")}%'`).join(" OR ") + ")";
+var __gtRX_NOV = /CORRID|DA[ÑN]AD|\bROT[OA]S?\b|MOJAD|ABIERT|GOLPE|MAL ESTADO|DAMAGE|CRUSH|BROKEN|\bWET\b|HAZMAT|DANGEROUS|\bDG\b|\bUN ?\d{4}\b/i;
+var __gtRX_MAL = /CLAVE|PASSWORD|CONTRASE|USUARIO|\bPIN\b|TARIFA|\$|COMERCIAL|@|TEL[EÉ]F|CEL\b|WHATSAPP|EXT\.?\s*\d/i;
+function __gtNov(textos) {
+  const out = [];
+  for (const t of textos) for (const frase of String(t ?? "").split(/\r?\n|\s\|\s|;|(?<=\.)\s+/)) {
+    const f = frase.replace(/\s+/g, " ").trim();
+    if (f.length < 3 || !__gtRX_NOV.test(f) || __gtRX_MAL.test(f)) continue;
+    const tipo = /HAZMAT|DANGEROUS|\bDG\b|\bUN ?\d{4}\b/i.test(f) ? "un" : "dano";
+    const txt = f.length > 160 ? f.slice(0, 157) + "…" : f;
+    if (!out.some((o) => o.txt.toUpperCase() === txt.toUpperCase())) out.push({ tipo, txt });
+  }
+  return out.slice(0, 4);
+}
+function __gtLibre(textos) {
+  for (const t of textos) { const m = String(t ?? "").match(/(\d{1,3})\s*D[IÍ]AS\s+(?:LIBRES\s+)?DE\s+ALMACENAJE/i); if (m && +m[1] >= 7 && +m[1] <= 365) return +m[1]; }
+  return null;
+}
+function __gtTrkItems(notas) {
+  const v = [...new Set(notas.map((n) => String(n ?? "").trim()).filter((s) => /^[A-Za-z0-9-]{8,40}$/.test(s) && /\d{6}/.test(s) && !/^88EE-/i.test(s)))];
+  return v.slice(0, 6);
+}
+var __gtXC = new Map(); // caché 15 min por WR: la consulta de notas no se repite en cada refresco del portal
+async function __gtExtras(wrs) {
+  for (const w of wrs) w.notas = __gtNotas(w.notas);
+  if (!wrs.length) return;
+  const ahora = Date.now(), faltan = [...new Set(wrs.map((w) => w.wr_number).filter((k) => !(__gtXC.get(k)?.t > ahora - 9e5)))];
+  if (faltan.length) await __gtExtrasCargar(faltan, ahora);
+  if (__gtXC.size > 20000) for (const [k, v] of __gtXC) if (v.t < ahora - 9e5) __gtXC.delete(k);
+  for (const w of wrs) { const x = __gtXC.get(w.wr_number)?.x; if (x) Object.assign(w, x); }
+}
+// Notas del WR = "IMPORTANTE" (Andrés 18-dic): se muestran tal cual, salvo líneas con credenciales.
+var __gtRX_CRED = /CLAVE|PASSWORD|CONTRASE|USUARIO|\bPIN\b|\bUSER\b|LOGIN/i;
+function __gtNotas(t) {
+  return String(t ?? "").replace(/\r/g, "").split(/\n+/).map(x => x.trim()).filter(x => x && !__gtRX_CRED.test(x)).join("\n").slice(0, 1200);
+}
+async function __gtExtrasCargar(faltan, ahora) {
+  for (const k of faltan) __gtXC.set(k, { t: ahora, x: null });
+  const lista = JSON.stringify(faltan);
+  const filas = await __gtQ(`WITH b AS (SELECT DISTINCT CAST(value AS NVARCHAR(60)) AS wr FROM OPENJSON(@wrs))
+    SELECT w.wr_number, N'w' AS src, LEFT(w.notes, 4000) AS txt FROM b JOIN dbo.magaya_warehouse_receipts w ON w.wr_number = b.wr WHERE ${__gtLIKE("w.notes")}
+    UNION ALL SELECT w2.wr_number, N'i', LEFT(i.notes, 2000) FROM b JOIN dbo.magaya_warehouse_receipts w2 ON w2.wr_number = b.wr JOIN dbo.magaya_wr_items i ON i.wr_id = w2.id
+      WHERE i.notes LIKE N'1Z%' OR i.notes LIKE N'%[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]%' OR ${__gtLIKE("i.notes")}
+    UNION ALL SELECT n.wr_number, N'n', LEFT(n.observaciones, 4000) FROM b JOIN dbo.wh_notices n ON n.wr_number = b.wr WHERE ${__gtLIKE("n.observaciones")}
+    OPTION (RECOMPILE);`, { wrs: lista });
+  const por = new Map();
+  for (const f of filas) { const k = f.wr_number; if (!por.has(k)) por.set(k, { w: [], i: [] }); (f.src === "i" ? por.get(k).i : por.get(k).w).push(f.txt); }
+  for (const [k, x] of por) {
+    const o = {};
+    const trk = __gtTrkItems(x.i); if (trk.length) o.trk_items = trk;
+    const nv = __gtNov([...x.w, ...x.i]); if (nv.length) o.novedades = nv;
+    const lib = __gtLibre(x.w); if (lib) o.libre = lib;
+    __gtXC.set(k, { t: ahora, x: o });
+  }
+}
 async function __gtDatos(ses, b) {
   const al = await __gtAlcance(ses, b.cliente);
   let clientes = null;
@@ -174,6 +234,7 @@ async function __gtDatos(ses, b) {
       SELECT ${__gtCOLS} FROM b JOIN dbo.magaya_warehouse_receipts w ON w.wr_number = b.wr_number
       ORDER BY COALESCE(w.entry_date, w.created_on) DESC, w.wr_number DESC
       OPTION (RECOMPILE);`, { hints: JSON.stringify(al.hints) });
+    try { await __gtExtras(wrs); } catch (e) { /* sin extras: el portal sigue funcionando */ }
   }
   const vig = await __gtQ(`SELECT TOP (50) id, tracking, wr_number, CONVERT(NVARCHAR(30), creado, 127) AS creado, CONVERT(NVARCHAR(30), avisado_at, 127) AS avisado_at
      FROM dbo.portal_vigilar WHERE email = @e AND borrado = 0 AND (client_id = TRY_CONVERT(uniqueidentifier, @c) OR (@c IS NULL AND client_id IS NULL)) ORDER BY id DESC;`, { e: ses.email, c: al.client_id });
@@ -201,6 +262,7 @@ async function __gtWr(ses, b) {
   if (!wrn || !al.hints.length) return { status: 404, body: { error: "Recibo no encontrado." } };
   const h = await __gtQ(`SELECT TOP (1) ${__gtCOLS} FROM dbo.magaya_warehouse_receipts w WHERE w.wr_number = @wr AND ${__gtFILTRO};`, { wr: wrn, hints: JSON.stringify(al.hints) });
   if (!h[0]) return { status: 404, body: { error: "Recibo no encontrado." } };
+  try { await __gtExtras(h); } catch (e) { /* sin extras */ }
   const items = await __gtQ(`SELECT TOP (60) COALESCE(NULLIF(description, N''), item_description, package_name) AS descripcion, package_name AS empaque, pieces,
       CAST(COALESCE(peso_lb, weight) AS FLOAT) AS peso_lb, CAST(length AS FLOAT) AS largo, CAST(width AS FLOAT) AS ancho, CAST(height AS FLOAT) AS alto,
       CAST(vol_cft AS FLOAT) AS vol_cft, supplier_invoice_number AS factura, supplier_po_number AS po
