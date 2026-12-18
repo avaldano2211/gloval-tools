@@ -205,6 +205,31 @@ async function __gtWr(ses, b) {
   __gtLog(ses.email, al.client_id, "ver_wr", wrn);
   return { status: 200, body: { wr: h[0], items, archivos, pdf: __gtUrl(ses.email, "p", wrn) } };
 }
+// ---- Mis embarques (fase 1, hilo "Mostrar embarques y tracking de navieras", 18-dic-2026) ----
+// Houses de Embarques (dbo.emb_houses + su master dbo.emb_carpetas). Alcance: la house es del cliente
+// (emb_houses.client_id) o su shipper / consignee / cliente_nombre contiene un hint del cliente
+// (un exportador como Frutrade es shipper, no consignee). Últimos __gtEMB_ANIOS años.
+var __gtEMB_ANIOS = 4;
+async function __gtEmbarques(ses, b) {
+  const al = await __gtAlcance(ses, b.cliente);
+  let ids = al.client_id ? [al.client_id] : [];
+  if (!ses.staff) ids = [...new Set((await __gtContactosCliente(ses.email)).map((f) => f.client_id).filter(Boolean))];
+  if (!ids.length && !al.hints.length) return { status: 200, body: { embarques: [], anios: __gtEMB_ANIOS } };
+  const filas = await __gtQ(`SELECT TOP (1500) CAST(h.id AS NVARCHAR(36)) AS id, h.documento AS hbl, h.numero AS house, h.shipper, h.consignee, h.notify,
+      h.mercaderia, h.incoterm, COALESCE(h.origen, c.origen) AS origen, COALESCE(h.destino, c.destino) AS destino,
+      h.piezas, CAST(h.peso_kg AS FLOAT) AS peso_kg, CAST(h.volumen_m3 AS FLOAT) AS volumen_m3,
+      c.master_numero AS mbl, c.booking, c.transportista AS naviera, c.nave_vuelo AS nave, c.viaje, c.contenedor, c.sello,
+      CONVERT(NVARCHAR(10), c.etd, 23) AS etd, CONVERT(NVARCHAR(10), c.eta, 23) AS eta, c.estado, c.modo, c.direccion, c.oficina, c.tipo_carga
+    FROM dbo.emb_houses h JOIN dbo.emb_carpetas c ON c.id = h.carpeta_id
+    WHERE h.estado = N'ACTIVA' AND c.estado <> N'ANULADA'
+      AND COALESCE(c.etd, c.eta, CAST(c.created_at AS DATE)) >= DATEADD(YEAR, -${__gtEMB_ANIOS}, CAST(SYSDATETIMEOFFSET() AS DATE))
+      AND (h.client_id IN (SELECT TRY_CONVERT(uniqueidentifier, value) FROM OPENJSON(@ids))
+        OR EXISTS (SELECT 1 FROM OPENJSON(@hints) x WHERE UPPER(CONCAT(h.shipper, N' | ', h.consignee, N' | ', h.cliente_nombre))
+             LIKE N'%' + REPLACE(REPLACE(REPLACE(x.value, N'[', N'[[]'), N'%', N'[%]'), N'_', N'[_]') + N'%'))
+    ORDER BY COALESCE(c.etd, c.eta, CAST(c.created_at AS DATE)) DESC, h.documento DESC;`, { ids: JSON.stringify(ids), hints: JSON.stringify(al.hints) });
+  if (!b.silencioso) __gtLog(ses.email, al.client_id, "embarques", String(filas.length));
+  return { status: 200, body: { embarques: filas, anios: __gtEMB_ANIOS } };
+}
 async function __gtVigilar(ses, b) {
   const al = await __gtAlcance(ses, b.cliente);
   if (b.borrar) {
@@ -289,7 +314,7 @@ app.http("portal-api", {
       const ses = await __gtSesion(String(req2.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, ""));
       if (!ses) return { status: 401, headers, jsonBody: { error: "Tu sesión venció. Entra otra vez." } };
       if (b.cliente && !ses.staff) b.cliente = null;
-      const fn = { datos: __gtDatos, wr: __gtWr, vigilar: __gtVigilar }[accion];
+      const fn = { datos: __gtDatos, wr: __gtWr, vigilar: __gtVigilar, embarques: __gtEmbarques }[accion];
       if (accion === "salir") { await __gtQ("DELETE dbo.portal_sesiones WHERE token_hash = @h;", { h: __gtSha(String(req2.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "")) }); return { status: 200, headers, jsonBody: { ok: true } }; }
       if (!fn) return { status: 404, headers, jsonBody: { error: "Acción desconocida" } };
       const r = await fn(ses, b);
