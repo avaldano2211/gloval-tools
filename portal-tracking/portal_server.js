@@ -325,4 +325,49 @@ app.timer("portal-prealertas--cada-10-min", {
     } catch (e) { context.error("[portal-prealertas]", e instanceof Error ? e.message : String(e)); }
   }
 });
+// Adjuntos de Magaya (facturas, packing list, fotos agregadas después del aviso) -> wr-attachments + magaya_wr_attachments.
+// Usa processWr del backfill (una sesión Magaya por corrida). Evita los minutos de QBO (:35-:55) y de la copia US nocturna (:00-:31, 23-03 y 10-12 UTC).
+app.timer("portal-adjuntos-magaya", {
+  schedule: "0 5,15,25,32,56 * * * *",
+  handler: async (_t, context) => {
+    if (String(process.env.TIMERS_PAUSADOS || "").split(",").map((s) => s.trim()).includes("portal-adjuntos-magaya")) return;
+    const ahora = new Date(), min = ahora.getUTCMinutes(), hora = ahora.getUTCHours();
+    if (min < 31 && (hora >= 23 || hora <= 3 || (hora >= 10 && hora <= 12))) return;
+    const t0 = Date.now(), TOPE = 150e3;
+    let ak = null, hechos = 0, archivos = 0, errores = 0;
+    try {
+      await __gtTablas();
+      const ctx = __gtCtx();
+      const cand = await __gtQ(`SELECT TOP (25) CAST(w.id AS NVARCHAR(36)) AS wr_id, w.wr_number, w.guid,
+          CASE WHEN EXISTS (SELECT 1 FROM dbo.portal_ingresos v WHERE v.accion = N'ver_wr' AND v.detalle = w.wr_number AND v.creado > DATEADD(HOUR, -2, SYSDATETIMEOFFSET())) THEN 0
+               WHEN w.status = N'OnHand' THEN 1 ELSE 2 END AS prio
+        FROM dbo.magaya_warehouse_receipts w
+        WHERE w.guid IS NOT NULL
+          AND (w.status = N'OnHand' OR COALESCE(w.entry_date, w.created_on) >= DATEADD(DAY, -45, CAST(SYSDATETIMEOFFSET() AS DATE)))
+          AND EXISTS (SELECT 1 FROM dbo.wh_notices n WHERE n.wr_number = w.wr_number)
+          AND NOT EXISTS (SELECT 1 FROM dbo.portal_ingresos s WHERE s.accion = N'adj_sync' AND s.detalle = w.wr_number
+                AND s.creado > CASE WHEN EXISTS (SELECT 1 FROM dbo.portal_ingresos v WHERE v.accion = N'ver_wr' AND v.detalle = w.wr_number AND v.creado > s.creado) THEN DATEADD(MINUTE, -20, SYSDATETIMEOFFSET())
+                                    WHEN w.status = N'OnHand' THEN DATEADD(HOUR, -8, SYSDATETIMEOFFSET()) ELSE DATEADD(DAY, -3, SYSDATETIMEOFFSET()) END)
+        ORDER BY prio, COALESCE(w.entry_date, w.created_on) DESC, w.wr_number DESC;`);
+      if (!cand.length) return;
+      ak = await startSession(ctx, 15e3);
+      if (!ak) { context.log("[portal-adjuntos] Magaya ocupado (sin sesión)"); return; }
+      for (const row of cand) {
+        if (Date.now() - t0 > TOPE) break;
+        try {
+          const n = await processWr(ctx, ak, row, 40);
+          archivos += n; hechos++;
+          await __gtQ("INSERT dbo.portal_ingresos (email, accion, detalle) VALUES (N'sistema', N'adj_sync', @w);", { w: row.wr_number });
+        } catch (e) {
+          errores++;
+          const m = e instanceof Error ? e.message : String(e);
+          context.log("[portal-adjuntos]", row.wr_number, m);
+          if (/SOAP fault|access_denied|invalid.?session/i.test(m)) break;
+        }
+      }
+      context.log("[portal-adjuntos]", { hechos, archivos, errores, ms: Date.now() - t0 });
+    } catch (e) { context.error("[portal-adjuntos]", e instanceof Error ? e.message : String(e)); }
+    finally { if (ak) await endSession(__gtCtx(), ak, 5e3).catch(() => {}); }
+  }
+});
 // ===== fin GLOVAL TRACKING =====
