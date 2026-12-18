@@ -230,6 +230,75 @@ async function __gtEmbarques(ses, b) {
   if (!b.silencioso) __gtLog(ses.email, al.client_id, "embarques", String(filas.length));
   return { status: 200, body: { embarques: filas, anios: __gtEMB_ANIOS } };
 }
+// ---- Tracking de naviera (COSCO, página pública elines.coscoshipping.com) ----
+// Sin tablas: se consulta al abrir la ficha y se guarda en memoria 3 h por número.
+var __gtNavCache = new Map();
+var __gtCOSCO = "https://elines.coscoshipping.com/ebtracking/public/";
+async function __gtCoscoGet(ruta) {
+  const ac = new AbortController(); const t = setTimeout(() => ac.abort(), 15000);
+  try {
+    const r = await fetch(__gtCOSCO + ruta + (ruta.includes("?") ? "&" : "?") + "timestamp=" + Date.now(), { signal: ac.signal,
+      headers: { Accept: "application/json", language: "en_US", "User-Agent": "Mozilla/5.0 (compatible; GlovalTracking/1.0)" } });
+    if (!r.ok) return null;
+    return (await r.json())?.data?.content ?? null;
+  } catch { return null; } finally { clearTimeout(t); }
+}
+function __gtNumCosco(v) { const m = String(v ?? "").toUpperCase().replace(/\s/g, "").match(/(?:COSU)?(\d{8,12})/); return m ? m[1] : null; }
+async function __gtCosco(numeros) {
+  for (const n of numeros) {
+    for (const tipo of ["booking", "bill"]) {
+      const c = await __gtCoscoGet(`${tipo}/${n}`);
+      const tp = c?.trackingPath, viajes = c?.actualShipment ?? [];
+      if (!c || (!tp && !viajes.length)) continue;
+      const cont = (c.cargoTrackingContainer ?? []).map((x) => x.cntrNum).filter(Boolean).slice(0, 12);
+      const contenedores = [];
+      for (const cn of cont) {
+        const d = await __gtCoscoGet(`containers/${encodeURIComponent(cn)}`);
+        const k = d?.containers?.[0];
+        const ev = [...(k?.containerHistorys ?? []), ...(k?.containerCircleStatus ?? [])]
+          .filter((e) => e?.containerNumberStatus)
+          .map((e) => ({ evento: e.containerNumberStatus, lugar: e.location, fecha: e.timeOfIssue, medio: e.transportation }));
+        const vistos = new Set();
+        contenedores.push({ numero: cn, tipo: k?.container?.containerType ?? null,
+          eventos: ev.filter((e) => { const key = e.evento + "|" + e.fecha; if (vistos.has(key)) return false; vistos.add(key); return true; })
+            .sort((a, b) => String(b.fecha).localeCompare(String(a.fecha))) });
+      }
+      return { naviera: "COSCO", numero: n, estado: tp?.currentlyState ?? null, desde: tp?.fromCity ?? null, hasta: tp?.toCity ?? null,
+        pol: tp?.pol ?? null, pod: tp?.pod ?? null, disponible: tp?.cgoAvailTm ?? null,
+        tramos: viajes.map((v) => ({ buque: v.vesselName, viaje: v.voyageNo, servicio: v.service, carga: v.portOfLoading, descarga: v.portOfDischarge,
+          cargado: v.actualShippingDate, etd: v.expectedDateOfDeparture, atd: v.actualDepartureDate, eta: v.estimatedDateOfArrival,
+          ata: v.actualArrivalDate, descargado: v.actualDischargeDate })),
+        contenedores, consultado: new Date().toISOString() };
+    }
+  }
+  return null;
+}
+async function __gtNaviera(ses, b) {
+  const al = await __gtAlcance(ses, b.cliente);
+  let ids = al.client_id ? [al.client_id] : [];
+  if (!ses.staff) ids = [...new Set((await __gtContactosCliente(ses.email)).map((f) => f.client_id).filter(Boolean))];
+  if (!ids.length && !al.hints.length) return { status: 404, body: { error: "Embarque no encontrado." } };
+  const f = (await __gtQ(`SELECT TOP (1) h.documento, c.master_numero, c.booking, c.transportista, c.contenedor
+    FROM dbo.emb_houses h JOIN dbo.emb_carpetas c ON c.id = h.carpeta_id
+    WHERE h.id = TRY_CONVERT(uniqueidentifier, @id) AND h.estado = N'ACTIVA'
+      AND (h.client_id IN (SELECT TRY_CONVERT(uniqueidentifier, value) FROM OPENJSON(@ids))
+        OR EXISTS (SELECT 1 FROM OPENJSON(@hints) x WHERE UPPER(CONCAT(h.shipper, N' | ', h.consignee, N' | ', h.cliente_nombre))
+             LIKE N'%' + REPLACE(REPLACE(REPLACE(x.value, N'[', N'[[]'), N'%', N'[%]'), N'_', N'[_]') + N'%'));`,
+    { id: String(b.id ?? ""), ids: JSON.stringify(ids), hints: JSON.stringify(al.hints) }))[0];
+  if (!f) return { status: 404, body: { error: "Embarque no encontrado." } };
+  const nav = String(f.transportista ?? "").toUpperCase();
+  if (!/COSCO|\bCOSU\b|OOCL/.test(nav) && !/^COSU/i.test(String(f.master_numero ?? "")))
+    return { status: 200, body: { tracking: null, motivo: "Seguimiento en vivo disponible por ahora solo para COSCO." } };
+  const nums = [...new Set([f.booking, f.master_numero, f.documento].map(__gtNumCosco).filter(Boolean))];
+  if (!nums.length) return { status: 200, body: { tracking: null, motivo: "El embarque todavía no tiene booking ni BL de la naviera." } };
+  const key = nums.join(",");
+  const c = __gtNavCache.get(key);
+  if (c && Date.now() - c.t < 3 * 3600 * 1000) return { status: 200, body: { tracking: c.v } };
+  const v = await __gtCosco(nums);
+  if (v) __gtNavCache.set(key, { t: Date.now(), v });
+  __gtLog(ses.email, al.client_id, "naviera", key + (v ? "" : " sin datos"));
+  return { status: 200, body: { tracking: v, motivo: v ? null : "COSCO no devolvió datos para " + nums.join(" / ") + "." } };
+}
 async function __gtVigilar(ses, b) {
   const al = await __gtAlcance(ses, b.cliente);
   if (b.borrar) {
@@ -314,7 +383,7 @@ app.http("portal-api", {
       const ses = await __gtSesion(String(req2.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, ""));
       if (!ses) return { status: 401, headers, jsonBody: { error: "Tu sesión venció. Entra otra vez." } };
       if (b.cliente && !ses.staff) b.cliente = null;
-      const fn = { datos: __gtDatos, wr: __gtWr, vigilar: __gtVigilar, embarques: __gtEmbarques }[accion];
+      const fn = { datos: __gtDatos, wr: __gtWr, vigilar: __gtVigilar, embarques: __gtEmbarques, naviera: __gtNaviera }[accion];
       if (accion === "salir") { await __gtQ("DELETE dbo.portal_sesiones WHERE token_hash = @h;", { h: __gtSha(String(req2.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "")) }); return { status: 200, headers, jsonBody: { ok: true } }; }
       if (!fn) return { status: 404, headers, jsonBody: { error: "Acción desconocida" } };
       const r = await fn(ses, b);
