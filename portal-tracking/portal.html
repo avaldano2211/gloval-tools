@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="es" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gloval Tracking</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="/api/portal/logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#F3F6FB;--card:#fff;--ink:#2B2D33;--mut:#5F6673;--ln:#E1E7F0;--ln2:#CBD5E3;--blue:#235BA8;--blue2:#EAF1FB;--cyan:#03BBD2;--teal:#0E7C8C;--org:#F79548;--orgt:#A84A0C}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Montserrat,sans-serif;margin:0;line-height:1.15}
+button{font:inherit;cursor:pointer;color:inherit}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid var(--cyan);outline-offset:2px}
+.mono{font-family:'JetBrains Mono',monospace}
+.wrap{max-width:1320px;margin:0 auto;padding:18px 20px 40px;display:flex;flex-direction:column;gap:18px}
+.card{background:var(--card);border:1px solid var(--ln);border-radius:16px}
+.lbl{font-size:12px;color:var(--mut);font-weight:600}
+.pill{border:1px solid var(--ln2);background:var(--card);border-radius:999px;padding:8px 14px;font-size:13px;min-height:40px}
+.pill.on{border-color:var(--blue);background:var(--blue2);color:var(--blue);font-weight:600}
+.btn{height:44px;border-radius:11px;padding:0 16px;font-weight:700;font-size:14px;border:1px solid var(--ln2);background:var(--card);display:inline-flex;align-items:center;justify-content:center;text-decoration:none;color:var(--ink)}
+.btn.pri{background:var(--blue);border-color:var(--blue);color:#fff}
+.btn[disabled]{opacity:.6;cursor:wait}
+.chip{font-size:11px;font-weight:700;border-radius:999px;padding:4px 10px;white-space:nowrap}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:14px;justify-content:space-between}
+.brand{display:flex;align-items:center;gap:12px}
+.brand img{height:50px;width:auto;display:block}
+.brand b{font-family:Montserrat;font-size:21px;letter-spacing:.03em;color:var(--blue);display:block}
+nav{display:flex;gap:4px;background:var(--card);border:1px solid var(--ln);border-radius:12px;padding:4px;flex-wrap:wrap}
+nav button{border:0;background:transparent;border-radius:9px;padding:10px 14px;font-weight:600;font-size:14px;min-height:44px}
+nav button.on{background:var(--blue);color:#fff}
+.who{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.av{width:38px;height:38px;border-radius:9px;background:var(--blue2);color:var(--blue);font-weight:700;display:grid;place-items:center}
+select,.inp{height:44px;border-radius:10px;border:1px solid var(--ln2);padding:0 12px;font:inherit;font-size:16px;background:var(--card);color:var(--ink)}
+.hero{padding:20px;display:flex;flex-direction:column;gap:14px}
+.hero h1{font-size:clamp(22px,3vw,30px);font-weight:600}
+.hero h1 em{font-style:normal;color:var(--blue)}
+.live{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--teal)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--cyan);animation:p 1.8s infinite}
+@keyframes p{0%{box-shadow:0 0 0 0 rgba(3,187,210,.7)}70%{box-shadow:0 0 0 10px rgba(3,187,210,0)}100%{box-shadow:none}}
+.ask{display:flex;align-items:center;gap:10px;border:1px solid var(--ln2);border-radius:14px;padding:0 8px 0 14px;height:54px;background:var(--bg)}
+.ask input{flex:1;border:0;outline:0;background:transparent;font:inherit;font-size:16px;color:var(--ink)}
+.ans{display:flex;gap:10px;background:#E6F8FB;border:1px solid #9BDDE8;color:#12424A;border-radius:12px;padding:14px 16px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
+.kpi{padding:16px 18px}.kpi b{display:block;font-family:Montserrat;font-size:30px;font-weight:600;margin:2px 0}
+.kpi small{color:var(--mut);font-size:13px}
+.main{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
+.list{flex:1 1 340px;max-width:440px;display:flex;flex-direction:column;gap:10px}
+#lst{display:flex;flex-direction:column;gap:10px;max-height:1100px;overflow:auto;padding:2px}
+.wr{text-align:left;width:100%;border:1px solid var(--ln);background:var(--card);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:6px}
+.wr.on{border-color:var(--blue);background:var(--blue2);box-shadow:0 0 0 1px var(--blue)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.meta{display:flex;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--mut)}
+.nov{font-size:13px;color:var(--orgt);display:flex;gap:6px;align-items:flex-start}
+.det{flex:999 1 560px;padding:20px;display:flex;flex-direction:column;gap:20px;min-height:400px}
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.steps div i{display:block;height:6px;border-radius:3px;background:var(--ln);margin-bottom:8px}
+.steps div{font-size:12px;line-height:1.3;color:var(--mut)}
+.steps .d i{background:#8FB0DD}.steps .d{color:var(--ink)}.steps .c i{background:var(--blue)}.steps .c{font-weight:700;color:var(--ink)}
+.cols{display:flex;flex-wrap:wrap;gap:18px}.cols>div{flex:1 1 300px;display:flex;flex-direction:column;gap:10px}
+.ph{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.ph button{aspect-ratio:1;border-radius:12px;border:1px solid var(--ln);background:var(--bg);padding:0;overflow:hidden}
+.ph img{width:100%;height:100%;object-fit:cover;display:block}
+.doc{display:flex;align-items:center;gap:10px;border:1px solid var(--ln);background:var(--bg);border-radius:10px;padding:10px 12px;font-size:14px;width:100%;text-align:left;text-decoration:none;color:var(--ink)}
+.doc em{font-style:normal;font-size:11px;font-weight:700;color:#fff;border-radius:4px;padding:3px 6px;background:#D9534F}
+.iso{background:var(--bg);border:1px solid var(--ln);border-radius:14px;padding:8px}
+.mini{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.mini div{background:var(--bg);border-radius:10px;padding:10px}.mini b{display:block;font-size:16px}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--ln);vertical-align:top}th{font-size:12px;color:var(--mut)}
+.scroll{overflow-x:auto}
+.pre{background:#FFF4EB;border:1px solid #F5C9A3;border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:12px;color:#5A3A1F}
+.pre h3{color:var(--orgt);font-size:18px}
+.watch{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px;background:var(--card);border-radius:10px;padding:8px 12px;flex-wrap:wrap}
+.modal{position:fixed;inset:0;background:rgba(10,20,40,.8);display:grid;place-items:center;padding:20px;z-index:9}
+.modal .card{max-width:900px;width:100%;padding:16px;display:flex;flex-direction:column;gap:12px;max-height:94vh}
+.modal img{max-width:100%;max-height:75vh;object-fit:contain;border-radius:10px;margin:auto;display:block}
+.toast{position:fixed;right:16px;bottom:16px;max-width:360px;background:var(--card);border:1px solid var(--ln);border-left:5px solid var(--cyan);border-radius:14px;padding:14px 16px;box-shadow:0 10px 30px rgba(0,0,0,.18);z-index:8}
+.login{min-height:100vh;display:grid;place-items:center;padding:20px;background:var(--blue)}
+.login .card{max-width:420px;width:100%;padding:28px;display:flex;flex-direction:column;gap:14px}
+.login label{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:600}
+.err{color:#B42318;font-size:14px;min-height:20px}
+.empty{color:var(--mut);padding:30px;text-align:center}
+footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;color:var(--mut);font-size:13px;border-top:1px solid var(--ln);padding-top:14px}
+.hide{display:none!important}
+.sk{background:linear-gradient(90deg,var(--ln) 25%,#eef2f8 50%,var(--ln) 75%);background-size:200% 100%;animation:sk 1.2s infinite;border-radius:12px}
+@keyframes sk{to{background-position:-200% 0}}
+@media(prefers-reduced-motion:reduce){.dot,.sk{animation:none}}
+@media(max-width:640px){.wrap{padding:12px 12px 32px}.list{max-width:none}#lst{max-height:none}}
+</style>
+</head>
+<body>
+<div id="login" class="login">
+<div class="card">
+<img src="/api/portal/logo.png" alt="Gloval Shipping" style="height:70px;width:auto;align-self:flex-start">
+<h1 style="font-size:28px;color:var(--blue)">Tracking</h1>
+<p style="margin:0;color:var(--mut)">Portal de clientes. Mira tu carga en la bodega de Miami, con fotos y documentos.</p>
+<form id="f1" style="display:flex;flex-direction:column;gap:12px">
+<label>Tu correo<input class="inp" id="em" type="email" autocomplete="email" required placeholder="nombre@tuempresa.com"></label>
+<button class="btn pri" id="b1" type="submit">Enviarme un código</button>
+</form>
+<form id="f2" class="hide" style="display:flex;flex-direction:column;gap:12px">
+<p style="margin:0" id="sent"></p>
+<label>Código de 6 dígitos<input class="inp mono" id="cd" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required style="font-size:22px;letter-spacing:6px"></label>
+<button class="btn pri" id="b2" type="submit">Entrar</button>
+<button class="btn" type="button" id="back">Usar otro correo</button>
+</form>
+<div class="err" id="le" role="alert"></div>
+<p style="margin:0;font-size:13px;color:var(--mut)">Entra con el correo donde recibes los avisos de bodega de Gloval. No necesitas contraseña.</p>
+</div>
+</div>
+
+<div id="app" class="hide" style="border-top:5px solid var(--blue)">
+<div class="wrap">
+<header>
+<div class="brand"><img src="/api/portal/logo.png" alt="Gloval Shipping"><span style="width:1px;height:40px;background:var(--ln2)"></span><div><b>TRACKING</b><span style="font-size:12px;color:var(--mut)">Portal de clientes</span></div></div>
+<nav id="nav" aria-label="Secciones"></nav>
+<div class="who">
+<div id="staffbox" class="hide" style="display:flex;gap:6px;align-items:center"><label for="cli" class="lbl">Ver como</label><select id="cli" style="max-width:260px"></select></div>
+<div class="av" id="av">G</div><div><div style="font-weight:600;font-size:14px" id="cn"></div><div style="font-size:12px;color:var(--mut)"><span id="ue"></span> · <button id="out" style="border:0;background:none;padding:0;font-size:12px;color:var(--mut);text-decoration:underline">Salir</button></div></div>
+</div>
+</header>
+
+<section class="card hero">
+<div class="row" style="flex-wrap:wrap"><h1 id="h1">Cargando tu bodega…</h1><div class="live"><span class="dot"></span><span id="upd">En vivo · Bodega Miami</span></div></div>
+<form class="ask" id="af"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#03BBD2" stroke-width="2" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg><input id="q" aria-label="Pregunta o busca" placeholder="Pregunta o busca: proveedor, tracking, PO o número de recibo"><button class="btn pri" type="submit" style="height:40px">Buscar</button></form>
+<div id="sug" style="display:flex;flex-wrap:wrap;gap:8px"></div>
+<div id="ans"></div>
+</section>
+
+<section class="kpis" id="kpis"></section>
+
+<section id="v-rec" class="main">
+<div class="list"><div id="flt" style="display:flex;gap:6px;flex-wrap:wrap"></div><div id="lst"></div></div>
+<article class="card det" id="det"><div class="empty">Elige un recibo para ver sus fotos y documentos.</div></article>
+</section>
+
+<section id="v-sal" class="card hide" style="padding:20px;display:flex;flex-direction:column;gap:14px">
+<h2 style="font-size:22px">Salidas de bodega</h2>
+<p style="margin:0;color:var(--mut)">Recibos que ya salieron de la bodega de Miami en los últimos <span id="dias"></span> días.</p>
+<div class="scroll"><table><thead><tr><th>Recibo</th><th>Proveedor</th><th>Piezas</th><th>Peso</th><th>Llegó</th><th>Salió</th><th>Destino</th></tr></thead><tbody id="salt"></tbody></table></div>
+</section>
+
+<section id="v-ale" class="main hide">
+<form class="pre" id="wf" style="flex:1 1 380px"><h3>Pre-alerta: vigila un tracking</h3><p style="margin:0;font-size:14px">Pega el tracking o PRO que te dio tu proveedor. Cuando llegue a la bodega te mandamos un correo con el número de recibo.</p>
+<div style="display:flex;gap:8px"><input class="inp" id="wt" style="flex:1" aria-label="Tracking a vigilar" placeholder="Ej. 1Z999AA10123456784"><button class="btn" type="submit" style="background:var(--org);border-color:var(--org);color:#3A1A00">Vigilar</button></div>
+<div class="err" id="we"></div>
+<div id="wl" style="display:flex;flex-direction:column;gap:6px"></div></form>
+<div class="card" style="flex:1 1 380px;padding:20px;display:flex;flex-direction:column;gap:12px">
+<h3 style="font-size:18px">Tus alertas</h3>
+<div class="watch" style="background:var(--bg)"><div><b>Aviso de llegada con fotos</b><div style="font-size:13px;color:var(--mut)">Correo con el recibo, piezas, peso y fotos cuando bodega recibe tu carga.</div></div><span class="chip" style="background:#E3F4F7;color:#0E6573">Activo</span></div>
+<div class="watch" style="background:var(--bg)"><div><b>Pre-alerta de tracking</b><div style="font-size:13px;color:var(--mut)">Te avisamos cuando llegue un tracking que estés vigilando.</div></div><span class="chip" style="background:#E3F4F7;color:#0E6573">Activo</span></div>
+<div class="watch" style="background:var(--bg)"><div><b>WhatsApp y SMS</b><div style="font-size:13px;color:var(--mut)">Próximamente.</div></div><span class="chip" style="background:var(--ln);color:var(--mut)">Pronto</span></div>
+</div>
+</section>
+
+<footer><span>Gloval Tracking · Gloval Shipping · Miami · Guayaquil · Lima · Panamá</span><span>Versión de prueba</span></footer>
+</div>
+</div>
+<div id="modal"></div><div id="toast"></div>
+
+<script>
+{
+const $=i=>document.getElementById(i);
+const esc=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const API='/api/portal-api/';
+let TOK='';try{TOK=localStorage.getItem('gt_tok')||''}catch{}
+let S={tab:'rec',flt:'todos',sel:null,q:'',ans:'',cli:'',D:null,det:null};
+try{S.cli=localStorage.getItem('gt_cli')||''}catch{}
+const ST={OnHand:['En bodega','#E3F4F7','#0E6573'],InTransit:['En tránsito','#E3ECF8','#235BA8'],Loaded:['Cargado','#E3ECF8','#235BA8'],Pending:['Pendiente','#E1E7F0','#3A3A3C'],Delivered:['Entregado','#E4F5EA','#1E7A3E'],Shipped:['Embarcado','#FDEBDD','#A84A0C']};
+const est=w=>w.salida?['Salió de bodega','#FDEBDD','#A84A0C']:(ST[w.status]||[w.status||'Recibido','#E1E7F0','#3A3A3C']);
+const num=n=>Number(n||0).toLocaleString('es-EC',{maximumFractionDigits:0});
+const hoyISO=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const fmtF=s=>{if(!s)return'';const [y,m,d]=s.split('-').map(Number);const dt=new Date(y,m-1,d);const h=hoyISO();if(s===h)return'Hoy';const ay=new Date();ay.setDate(ay.getDate()-1);if(dt.toDateString()===ay.toDateString())return'Ayer';return dt.toLocaleDateString('es-EC',{day:'numeric',month:'short'})};
+const nov=w=>w.factura==='FALTANTE'?'falta factura comercial':'';
+async function call(a,b={}){const r=await fetch(API+a,{method:'POST',headers:{'Content-Type':'application/json',...(TOK?{Authorization:'Bearer '+TOK}:{})},body:JSON.stringify(b)});let j={};try{j=await r.json()}catch{}if(r.status==401&&a!='entrar'&&a!='codigo'){salir(true);throw new Error(j.error||'Sesión vencida')}if(!r.ok)throw new Error(j.error||'Error '+r.status);return j}
+function toast(t){$('toast').innerHTML=`<div class="toast">${esc(t)}</div>`;clearTimeout(toast.t);toast.t=setTimeout(()=>$('toast').innerHTML='',5000)}
+function salir(silent){if(!silent&&TOK)call('salir').catch(()=>{});TOK='';try{localStorage.removeItem('gt_tok')}catch{}$('app').classList.add('hide');$('login').classList.remove('hide');$('f1').classList.remove('hide');$('f2').classList.add('hide')}
+$('f1').addEventListener('submit',async e=>{e.preventDefault();$('le').textContent='';$('b1').disabled=true;try{await call('codigo',{email:$('em').value});$('sent').textContent='Si tu correo tiene acceso, te llegó un código a '+$('em').value+'. Revisa también el correo no deseado.';$('f1').classList.add('hide');$('f2').classList.remove('hide');$('cd').focus()}catch(x){$('le').textContent=x.message}$('b1').disabled=false});
+$('f2').addEventListener('submit',async e=>{e.preventDefault();$('le').textContent='';$('b2').disabled=true;try{const r=await call('entrar',{email:$('em').value,codigo:$('cd').value});TOK=r.token;try{localStorage.setItem('gt_tok',TOK)}catch{}$('cd').value='';iniciar()}catch(x){$('le').textContent=x.message}$('b2').disabled=false});
+$('back').addEventListener('click',()=>{$('f2').classList.add('hide');$('f1').classList.remove('hide')});
+$('out').addEventListener('click',()=>salir());
+async function cargar(silencioso){const D=await call('datos',{cliente:S.cli||null,silencioso});S.D=D;if(!S.sel&&D.wrs[0])S.sel=D.wrs[0].wr_number;if(S.sel&&!D.wrs.some(w=>w.wr_number==S.sel))S.sel=D.wrs[0]?.wr_number||null;$('upd').textContent='En vivo · actualizado '+new Date().toLocaleTimeString('es-EC',{hour:'numeric',minute:'2-digit'});render();if(S.sel&&(!S.det||S.det.wr.wr_number!=S.sel))abrir(S.sel)}
+async function iniciar(){$('login').classList.add('hide');$('app').classList.remove('hide');$('kpis').innerHTML='<div class="sk" style="height:110px"></div>'.repeat(4);try{await cargar()}catch(x){toast(x.message)}clearInterval(iniciar.t);iniciar.t=setInterval(()=>{if(!document.hidden&&TOK)cargar(true).catch(()=>{})},120000)}
+async function abrir(wr){S.sel=wr;S.det=null;render();$('det').innerHTML='<div class="sk" style="height:60px"></div><div class="sk" style="height:300px"></div>';try{const d=await call('wr',{wr,cliente:S.cli||null});if(S.sel==wr){S.det=d;renderDet()}}catch(x){$('det').innerHTML=`<div class="empty">${esc(x.message)}</div>`}}
+const iso=(x,y,z)=>(150+(x-y)*26).toFixed(1)+','+(118+(x+y)*15-z*30-12).toFixed(1);
+function cubos(n){const N=Math.min(n,24);let c=[];for(let k=0;k<N;k++){const r=k%9;c.push([r%3,Math.floor(r/3),Math.floor(k/9)])}c.sort((a,b)=>a[2]-b[2]||(a[0]+a[1])-(b[0]+b[1]));return c.map(([x,y,z])=>`<polygon points="${[iso(x,y+1,z),iso(x+1,y+1,z),iso(x+1,y+1,z+1),iso(x,y+1,z+1)]}" fill="#9A6B34" stroke="#fff"/><polygon points="${[iso(x+1,y,z),iso(x+1,y+1,z),iso(x+1,y+1,z+1),iso(x+1,y,z+1)]}" fill="#B9844A" stroke="#fff"/><polygon points="${[iso(x,y,z+1),iso(x+1,y,z+1),iso(x+1,y+1,z+1),iso(x,y+1,z+1)]}" fill="#E0B97E" stroke="#fff"/>`).join('')}
+function vis(){const W=S.D?.wrs||[];const q=S.q.trim().toUpperCase();return W.filter(w=>(S.flt=='todos'||(S.flt=='bodega'&&!w.salida)||(S.flt=='hoy'&&w.fecha==hoyISO())||(S.flt=='nov'&&nov(w))||(S.flt=='q'&&q&&[w.wr_number,w.shipper,w.tracking_number,w.carrier_pro_number,w.carrier].join(' ').toUpperCase().includes(q))))}
+function responder(t){const q=t.trim();const W=S.D?.wrs||[];if(!q){S.ans='';S.flt='todos';return}
+ const u=q.toUpperCase();
+ if(/NOVEDAD|PROBLEMA|FALTA|FACTURA/.test(u)){const n=W.filter(nov);S.flt='nov';S.ans=n.length?`${n.length} recibo${n.length>1?'s':''} con novedad: ${n.slice(0,4).map(w=>w.wr_number+' ('+nov(w)+')').join(', ')}.`:'Ninguno de tus recibos tiene novedades. Todo en orden.';if(n[0])abrir(n[0].wr_number);return}
+ if(/HOY|LLEG[OÓ]/.test(u)&&!/[A-Z]{4,}\s+[A-Z]{3,}/.test(u.replace(/LLEG[OÓ]|HOY|MI|CARGA|DE|QU[EÉ]|\?|¿/g,'').trim())){const h=W.filter(w=>w.fecha==hoyISO());S.flt='hoy';S.ans=h.length?`Hoy ${h.length>1?'llegaron '+h.length+' recibos':'llegó 1 recibo'}: ${h.map(w=>w.wr_number+' de '+w.shipper).slice(0,4).join('; ')}.`:'Hoy todavía no ha llegado carga tuya a la bodega.';if(h[0])abrir(h[0].wr_number);return}
+ if(/CU[AÁ]NTO|BODEGA|PESO|TOTAL/.test(u)){const b=W.filter(w=>!w.salida);S.flt='bodega';S.ans=`Tienes ${b.length} recibo${b.length==1?'':'s'} en bodega: ${num(b.reduce((a,w)=>a+(w.pieces||0),0))} piezas, ${num(b.reduce((a,w)=>a+(w.weight||0),0))} lb y ${num(b.reduce((a,w)=>a+(w.volume_cft||0),0))} ft³.`;return}
+ const words=u.replace(/[¿?]/g,'').split(/\s+/).filter(x=>x.length>=3&&!/^(LLEG[OÓ]|MI|MIS|CARGA|DE|DEL|QUE|QU[EÉ]|DONDE|D[OÓ]NDE|EST[AÁ]|LA|EL|LOS|LAS)$/.test(x));
+ const hit=W.filter(w=>{const s=[w.wr_number,w.shipper,w.tracking_number,w.carrier_pro_number,w.carrier].join(' ').toUpperCase().replace(/[\s-]/g,'');return words.length&&words.every(x=>s.includes(x.replace(/[\s-]/g,'')))});
+ S.q=words.join(' ');S.flt='q';
+ if(hit.length){const w=hit[0];S.ans=`${hit.length>1?'Encontré '+hit.length+' recibos. El más reciente: ':'Sí. '}${w.wr_number} de ${w.shipper}, ${fmtF(w.fecha).toLowerCase()=='hoy'?'llegó hoy':'llegó el '+fmtF(w.fecha)} por ${w.carrier||'transportista sin dato'}: ${w.pieces} piezas, ${num(w.weight)} lb${w.volume_cft?', '+num(w.volume_cft)+' ft³':''}. ${w.salida?'Ya salió de bodega el '+fmtF(w.salida)+'.':'Está en bodega.'}`;abrir(w.wr_number)}else S.ans=`No encontré "${q}" en tus recibos de los últimos ${S.D?.dias||120} días. Si es un tracking que todavía no llega, vigílalo en Pre-alertas y te avisamos.`}
+function render(){const D=S.D;if(!D)return;
+ $('ue').textContent=D.email;$('cn').textContent=D.cliente?.nombre||(D.staff?'Personal Gloval':'');$('av').textContent=(D.cliente?.nombre||D.email||'G').trim()[0].toUpperCase();
+ if(D.staff){$('staffbox').classList.remove('hide');if(!$('cli').options.length||$('cli').dataset.n!=D.clientes.length){$('cli').innerHTML='<option value="">Elige un cliente…</option>'+D.clientes.map(c=>`<option value="${esc(c.id)}">${esc(c.nombre)}</option>`).join('');$('cli').dataset.n=D.clientes.length}$('cli').value=S.cli||''}
+ $('nav').innerHTML=[['rec','Recepciones'],['sal','Salidas'],['ale','Pre-alertas']].map(([k,l])=>`<button data-tab="${k}" class="${S.tab==k?'on':''}">${l}</button>`).join('');
+ ['rec','sal','ale'].forEach(k=>$('v-'+k).classList.toggle('hide',S.tab!=k));
+ const W=D.wrs,b=W.filter(w=>!w.salida),h=W.filter(w=>w.fecha==hoyISO()),n=W.filter(nov),s=W.filter(w=>w.salida);
+ $('h1').innerHTML=D.staff&&!S.cli?'Elige un cliente arriba para ver su portal.':`Hola${D.cliente?.nombre?', '+esc(D.cliente.nombre):''}. Tienes <em>${b.length} recibo${b.length==1?'':'s'}</em> en la bodega de Miami.`;
+ $('kpis').innerHTML=[['En bodega Miami',num(b.reduce((a,w)=>a+(w.pieces||0),0))+' pzs',num(b.reduce((a,w)=>a+(w.weight||0),0))+' lb · '+num(b.reduce((a,w)=>a+(w.volume_cft||0),0))+' ft³','var(--ink)'],['Llegaron hoy',h.length,num(h.reduce((a,w)=>a+(w.pieces||0),0))+' piezas · '+h.reduce((a,w)=>a+(w.fotos||0),0)+' fotos','var(--blue)'],['Con novedad',n.length,n.length?'Falta factura comercial':'Todo en orden','#C25A12'],['Salieron de bodega',s.length,'Últimos '+D.dias+' días','var(--teal)']].map(k=>`<div class="card kpi"><div class="lbl">${k[0]}</div><b style="color:${k[3]}">${k[1]}</b><small>${k[2]}</small></div>`).join('');
+ const ex=W[0]?.shipper?String(W[0].shipper).split(/\s+/).slice(0,2).join(' '):'';
+ $('sug').innerHTML=['¿Qué llegó hoy?',ex?`¿Llegó mi carga de ${ex}?`:'',`¿Qué tiene novedad?`,'¿Cuánto tengo en bodega?'].filter(Boolean).map(q=>`<button class="pill" data-ask="${esc(q)}">${esc(q)}</button>`).join('');
+ $('ans').innerHTML=S.ans?`<div class="ans"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex:none;margin-top:3px" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg><span>${esc(S.ans)}</span></div>`:'';
+ const F=[['todos','Todos · '+W.length],['bodega','En bodega · '+b.length],['hoy','Llegaron hoy · '+h.length],['nov','Con novedad · '+n.length]];if(S.flt=='q')F.push(['q','Búsqueda: '+S.q]);
+ $('flt').innerHTML=F.map(([k,l])=>`<button class="pill${S.flt==k?' on':''}" data-flt="${k}">${esc(l)}</button>`).join('');
+ const V=vis();
+ $('lst').innerHTML=V.length?V.map(w=>{const e=est(w);return `<button class="wr${w.wr_number==S.sel?' on':''}" data-sel="${esc(w.wr_number)}"><div class="row"><span class="mono" style="color:var(--blue);font-size:13px">${esc(w.wr_number)}</span><span class="chip" style="background:${e[1]};color:${e[2]}">${esc(e[0])}</span></div><div style="font-weight:600;font-size:15px">${esc(w.shipper||'Proveedor sin nombre')}</div><div class="meta"><span>${w.pieces||0} pzs</span><span>${num(w.weight)} lb</span><span>${w.adjuntos||0} adjuntos</span><span>${esc(fmtF(w.fecha))}</span></div>${nov(w)?`<div class="nov">Novedad: ${nov(w)}</div>`:''}</button>`}).join(''):`<div class="card empty">${D.staff&&!S.cli?'Elige un cliente.':'No hay recibos en este filtro.'}</div>`;
+ $('dias').textContent=D.dias;
+ $('salt').innerHTML=s.length?s.map(w=>`<tr><td class="mono">${esc(w.wr_number)}</td><td>${esc(w.shipper)}</td><td>${w.pieces||0}</td><td>${num(w.weight)} lb</td><td>${esc(fmtF(w.fecha))}</td><td>${esc(fmtF(w.salida))}</td><td>${esc(w.destination||w.destination_port||'')}</td></tr>`).join(''):'<tr><td colspan="7" class="empty">Sin salidas en este período.</td></tr>';
+ $('wl').innerHTML=(D.vigilar||[]).map(v=>`<div class="watch"><span class="mono">${esc(v.tracking)}</span><span style="display:flex;gap:10px;align-items:center"><span style="color:${v.wr_number?'var(--teal)':'var(--orgt)'};font-weight:600">${v.wr_number?'Llegó · '+esc(v.wr_number):'Esperando llegada'}</span><button data-del="${v.id}" aria-label="Dejar de vigilar ${esc(v.tracking)}" style="border:0;background:none;color:var(--mut);font-size:18px;min-width:32px;min-height:32px">×</button></span></div>`).join('');
+}
+function renderDet(){const d=S.det;if(!d)return;const w=d.wr,e=est(w);const fotos=d.archivos.filter(a=>a.foto),docs=d.archivos.filter(a=>!a.foto);
+ const paso=w.salida?3:(w.status=='OnHand'?2:1);const pasos=['Recibido en bodega','Fotos y documentos','En bodega','Salió de bodega'];
+ $('det').innerHTML=`<div class="row" style="flex-wrap:wrap;align-items:flex-start"><div><div class="mono" style="color:var(--blue);font-size:14px">${esc(w.wr_number)}${w.tracking_number?' · '+esc(w.tracking_number):''}</div><h2 style="font-size:24px;font-weight:600;margin-top:4px">${esc(w.shipper||'Proveedor sin nombre')}</h2><div style="color:var(--mut);font-size:14px;margin-top:4px">${esc([w.carrier,w.carrier_pro_number?'PRO '+w.carrier_pro_number:'',w.destination?'destino '+w.destination:''].filter(Boolean).join(' · '))}</div></div><div style="display:flex;gap:8px;flex-wrap:wrap"><span class="chip" style="background:${e[1]};color:${e[2]};align-self:center">${esc(e[0])}</span><a class="btn pri" href="${esc(d.pdf)}" target="_blank" rel="noopener">Recibo PDF</a></div></div>
+ <div class="steps">${pasos.map((l,i)=>`<div class="${i<paso?'d':i==paso?'c':''}"><i></i>${l}</div>`).join('')}</div>
+ ${nov(w)?`<div class="nov" style="background:#FFF4EB;border:1px solid #F5C9A3;border-radius:10px;padding:10px 12px">Novedad: ${nov(w)}. Envíala a tu ejecutiva de Gloval para poder embarcar.</div>`:''}
+ <div class="cols"><div><div class="lbl">Fotos · ${fotos.length}</div>${fotos.length?`<div class="ph">${fotos.map((a,i)=>`<button data-ph="${i}" aria-label="Abrir foto ${i+1}"><img loading="lazy" src="${esc(a.url)}" alt="Foto ${i+1} del recibo ${esc(w.wr_number)}"></button>`).join('')}</div>`:'<div class="empty" style="padding:16px;background:var(--bg);border-radius:12px">Este recibo todavía no tiene fotos.</div>'}
+ <div class="lbl" style="margin-top:6px">Documentos · ${docs.length+1}</div><a class="doc" href="${esc(d.pdf)}" target="_blank" rel="noopener"><em>PDF</em><span style="flex:1">Recibo de bodega ${esc(w.wr_number)}</span></a>${docs.map(a=>`<a class="doc" href="${esc(a.url)}" target="_blank" rel="noopener"><em style="background:${/pdf/i.test(a.tipo)?'#D9534F':'#235BA8'}">${/pdf/i.test(a.tipo)?'PDF':'DOC'}</em><span style="flex:1">${esc(a.nombre)}</span><span style="color:var(--mut);font-size:12px">${Math.max(1,Math.round((a.peso||0)/1024))} KB</span></a>`).join('')}</div>
+ <div><div class="lbl">Tu carga en 3D · ${w.pieces||0} pieza${w.pieces==1?'':'s'}${w.pieces>24?' (se dibujan 24)':''}</div><div class="iso"><svg viewBox="0 0 300 200" width="100%" role="img" aria-label="Vista isométrica de ${w.pieces||0} piezas"><path d="M150 195 L270 126 L150 57 L30 126Z" fill="none" stroke="#CBD5E3" stroke-dasharray="4 4"/>${cubos(w.pieces||0)}</svg></div><div class="mini"><div><span class="lbl">Peso</span><b>${num(w.weight)} lb</b></div><div><span class="lbl">Volumen</span><b>${w.volume_cft?num(w.volume_cft)+' ft³':'—'}</b></div><div><span class="lbl">Llegó</span><b>${esc(fmtF(w.fecha))}</b></div></div></div></div>
+ ${d.items.length?`<div><div class="lbl" style="margin-bottom:6px">Piezas</div><div class="scroll"><table><thead><tr><th>Descripción</th><th>Piezas</th><th>Medidas (in)</th><th>Peso</th><th>Factura / PO</th></tr></thead><tbody>${d.items.map(i=>`<tr><td>${esc(i.descripcion||i.empaque||'')}</td><td>${i.pieces??''}</td><td>${i.largo?esc(`${num(i.largo)} × ${num(i.ancho)} × ${num(i.alto)}`):''}</td><td>${i.peso_lb?num(i.peso_lb)+' lb':''}</td><td>${esc([i.factura,i.po].filter(Boolean).join(' / '))}</td></tr>`).join('')}</tbody></table></div></div>`:''}`;
+}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(e.target.id=='mb'){$('modal').innerHTML='';return}if(!b)return;const d=b.dataset;
+ if(d.tab){S.tab=d.tab;render()}else if(d.sel){abrir(d.sel)}else if(d.flt){S.flt=d.flt;S.ans='';render()}else if(d.ask){$('q').value=d.ask;responder(d.ask);render()}
+ else if(d.ph){const f=S.det.archivos.filter(a=>a.foto);let i=+d.ph;const show=()=>{$('modal').innerHTML=`<div class="modal" id="mb"><div class="card"><div class="row"><b>${esc(S.det.wr.wr_number)} · foto ${i+1} de ${f.length}</b><span style="display:flex;gap:6px"><button class="btn" id="pv" aria-label="Foto anterior">‹</button><button class="btn" id="nx" aria-label="Foto siguiente">›</button><a class="btn" href="${esc(f[i].url)}&d=1">Descargar</a><button class="btn" id="mc">Cerrar</button></span></div><img src="${esc(f[i].url)}" alt="Foto ${i+1}"></div></div>`};show();show.f=f;window.__ph={get i(){return i},set i(v){i=(v+f.length)%f.length;show()}}}
+ else if(b.id=='mc'){$('modal').innerHTML=''}else if(b.id=='pv'){window.__ph.i--}else if(b.id=='nx'){window.__ph.i++}
+ else if(d.del){call('vigilar',{borrar:+d.del,cliente:S.cli||null}).then(()=>cargar(true)).catch(x=>toast(x.message))}});
+addEventListener('keydown',e=>{if(!$('modal').innerHTML)return;if(e.key=='Escape')$('modal').innerHTML='';else if(e.key=='ArrowRight')window.__ph.i++;else if(e.key=='ArrowLeft')window.__ph.i--});
+$('af').addEventListener('submit',e=>{e.preventDefault();responder($('q').value);S.tab='rec';render()});
+$('cli').addEventListener('change',()=>{S.cli=$('cli').value;try{localStorage.setItem('gt_cli',S.cli)}catch{}S.sel=null;S.det=null;S.ans='';S.flt='todos';$('det').innerHTML='<div class="empty">Cargando…</div>';cargar().catch(x=>toast(x.message))});
+$('wf').addEventListener('submit',async e=>{e.preventDefault();$('we').textContent='';const t=$('wt').value.trim();if(!t)return;try{await call('vigilar',{tracking:t,cliente:S.cli||null});$('wt').value='';toast('Pre-alerta activada. Te avisamos cuando llegue '+t+'.');cargar(true)}catch(x){$('we').textContent=x.message}});
+if(TOK)iniciar();
+}
+</script>
+</body>
+</html>

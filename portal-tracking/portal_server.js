@@ -1,0 +1,301 @@
+// ===== GLOVAL TRACKING (portal de clientes) — 18-dic-2026 =====
+// Se AGREGA al final de dist/index.js del zip VIVO. Autocontenido: usa del paquete solo
+// app, makeContext, getFile, sendMail, pdfReplica (verificar que existan con esos nombres).
+// Tablas: azure/sql/340_portal_tracking.sql (el código también las crea si faltan).
+// Rutas: GET /api/portal (página), POST /api/portal/api/{accion}, GET /api/portal/archivo.
+// Acceso: clientes = correos con rol TO en dbo.client_notify_contacts (los mismos que reciben el aviso de bodega);
+// personal Gloval = dbo.users activos (pueden ver como cualquier cliente). Login con código de 6 dígitos al correo.
+// Timer portal-prealertas--cada-10-min (pausable con TIMERS_PAUSADOS=portal-prealertas).
+import { createHash as __gtHash, createHmac as __gtHmac, randomBytes as __gtRand, randomInt as __gtRandInt, timingSafeEqual as __gtTse } from "node:crypto";
+
+var __gtHTML = Buffer.from("__HTML_B64__", "base64").toString("utf8");
+var __gtLOGO = Buffer.from("__LOGO_B64__", "base64");
+var __gtDIAS = 120;
+var __gtINTERNO = /@(glovalusa|glovalecuador|glovalgroup|glovalperu|glovalpanama|glovalshipping)\.com$/i;
+var __gtEMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+var __gtSha = (s) => __gtHash("sha256").update(String(s)).digest("hex");
+var __gtCtx = () => makeContext(null, true);
+async function __gtQ(text, params = {}) {
+  const ctx = __gtCtx();
+  const r = (await ctx.pool()).request();
+  for (const [k, v] of Object.entries(params)) {
+    if (v === null || v === undefined) r.input(k, ctx.sql.NVarChar(ctx.sql.MAX), null);
+    else if (typeof v === "number") r.input(k, ctx.sql.Int, Math.trunc(v));
+    else if (typeof v === "boolean") r.input(k, ctx.sql.Bit, v);
+    else r.input(k, ctx.sql.NVarChar(ctx.sql.MAX), String(v));
+  }
+  const res = await r.query(text);
+  return res.recordset ?? [];
+}
+var __gtListo = null;
+function __gtTablas() {
+  if (!__gtListo) __gtListo = __gtQ(`
+IF OBJECT_ID(N'dbo.portal_codigos') IS NULL CREATE TABLE dbo.portal_codigos (id BIGINT IDENTITY PRIMARY KEY, email NVARCHAR(320) NOT NULL, code_hash CHAR(64) NOT NULL, expira DATETIMEOFFSET NOT NULL, intentos INT NOT NULL DEFAULT 0, usado BIT NOT NULL DEFAULT 0, creado DATETIMEOFFSET NOT NULL DEFAULT SYSDATETIMEOFFSET());
+IF OBJECT_ID(N'dbo.portal_sesiones') IS NULL CREATE TABLE dbo.portal_sesiones (token_hash CHAR(64) NOT NULL PRIMARY KEY, email NVARCHAR(320) NOT NULL, staff BIT NOT NULL DEFAULT 0, expira DATETIMEOFFSET NOT NULL, creado DATETIMEOFFSET NOT NULL DEFAULT SYSDATETIMEOFFSET(), ultimo_uso DATETIMEOFFSET NULL);
+IF OBJECT_ID(N'dbo.portal_vigilar') IS NULL CREATE TABLE dbo.portal_vigilar (id BIGINT IDENTITY PRIMARY KEY, email NVARCHAR(320) NOT NULL, client_id UNIQUEIDENTIFIER NULL, tracking NVARCHAR(80) NOT NULL, tracking_norm NVARCHAR(80) NOT NULL, creado DATETIMEOFFSET NOT NULL DEFAULT SYSDATETIMEOFFSET(), wr_number NVARCHAR(40) NULL, avisado_at DATETIMEOFFSET NULL, borrado BIT NOT NULL DEFAULT 0);
+IF OBJECT_ID(N'dbo.portal_ingresos') IS NULL CREATE TABLE dbo.portal_ingresos (id BIGINT IDENTITY PRIMARY KEY, email NVARCHAR(320) NOT NULL, client_id UNIQUEIDENTIFIER NULL, accion NVARCHAR(40) NOT NULL, detalle NVARCHAR(400) NULL, creado DATETIMEOFFSET NOT NULL DEFAULT SYSDATETIMEOFFSET());
+SELECT 1 AS ok;`).catch((e) => { __gtListo = null; throw e; });
+  return __gtListo;
+}
+function __gtSecreto() {
+  return __gtSha("gloval-tracking-v1|" + (process.env.AZURE_STORAGE_KEY ?? "") + "|" + (process.env.AZURE_SQL_SISTEMA_PASSWORD ?? ""));
+}
+var __gtFirma = (s) => __gtHmac("sha256", __gtSecreto()).update(s).digest("base64url");
+function __gtIgual(a, b) { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && __gtTse(x, y); }
+var __gtLog = (email, cid, accion, det) => __gtQ("INSERT dbo.portal_ingresos (email, client_id, accion, detalle) VALUES (@e, TRY_CONVERT(uniqueidentifier, @c), @a, @d);", { e: email, c: cid ?? null, a: accion, d: det ? String(det).slice(0, 400) : null }).catch(() => {});
+
+// ---- quién es ----
+async function __gtEsStaff(email) {
+  if (!__gtINTERNO.test(email)) return false;
+  const r = await __gtQ("SELECT TOP (1) 1 AS ok FROM dbo.users WHERE LOWER(email) = @e AND (status IS NULL OR status = N'Active');", { e: email });
+  return r.length > 0;
+}
+async function __gtContactosCliente(email) {
+  return __gtQ(`SELECT DISTINCT CAST(c.client_id AS NVARCHAR(36)) AS client_id, c.consignee_hint
+    FROM dbo.client_notify_contacts c WHERE LOWER(LTRIM(RTRIM(c.email))) = @e AND c.role = N'TO' AND c.consignee_hint IS NOT NULL;`, { e: email });
+}
+async function __gtPuedeEntrar(email) {
+  if (await __gtEsStaff(email)) return true;
+  if (__gtINTERNO.test(email)) return false;
+  return (await __gtContactosCliente(email)).length > 0;
+}
+function __gtLimpiarHints(filas) {
+  const s = new Set();
+  for (const f of filas) {
+    const h = String(f.consignee_hint ?? "").toUpperCase().split(" (")[0].trim();
+    if (h.length >= 3) s.add(h);
+  }
+  return [...s];
+}
+async function __gtSesion(token) {
+  if (!token || typeof token !== "string" || token.length < 30) return null;
+  const r = await __gtQ(`UPDATE dbo.portal_sesiones SET ultimo_uso = SYSDATETIMEOFFSET()
+     OUTPUT inserted.email, inserted.staff WHERE token_hash = @h AND expira > SYSDATETIMEOFFSET();`, { h: __gtSha(token) });
+  return r[0] ? { email: String(r[0].email), staff: !!r[0].staff } : null;
+}
+// Alcance: qué cliente y qué textos de consignatario ve esta sesión.
+async function __gtAlcance(ses, clientePedido) {
+  if (ses.staff) {
+    if (!clientePedido) return { staff: true, client_id: null, hints: [], nombre: null };
+    const filas = await __gtQ(`SELECT CAST(c.client_id AS NVARCHAR(36)) AS client_id, c.consignee_hint, cl.company_name
+      FROM dbo.client_notify_contacts c LEFT JOIN dbo.clients cl ON cl.id = c.client_id
+      WHERE c.client_id = TRY_CONVERT(uniqueidentifier, @c) AND c.consignee_hint IS NOT NULL;`, { c: clientePedido });
+    return { staff: true, client_id: clientePedido, hints: __gtLimpiarHints(filas), nombre: filas[0]?.company_name || filas[0]?.consignee_hint || null };
+  }
+  const filas = await __gtContactosCliente(ses.email);
+  const ids = [...new Set(filas.map((f) => f.client_id).filter(Boolean))];
+  let nombre = null;
+  if (ids[0]) nombre = (await __gtQ("SELECT TOP (1) company_name FROM dbo.clients WHERE id = TRY_CONVERT(uniqueidentifier, @c);", { c: ids[0] }))[0]?.company_name ?? null;
+  return { staff: false, client_id: ids[0] ?? null, hints: __gtLimpiarHints(filas), nombre: nombre || String(filas[0]?.consignee_hint ?? "").split(" (")[0] };
+}
+var __gtFILTRO = `EXISTS (SELECT 1 FROM OPENJSON(@hints) h WHERE UPPER(w.consignee) LIKE N'%' + REPLACE(REPLACE(REPLACE(h.value, N'[', N'[[]'), N'%', N'[%]'), N'_', N'[_]') + N'%')`;
+
+// ---- acciones ----
+async function __gtCodigo(b) {
+  const email = String(b.email ?? "").trim().toLowerCase();
+  if (!__gtEMAIL.test(email) || email.length > 320) return { status: 400, body: { error: "Escribe un correo válido." } };
+  const rec = await __gtQ("SELECT COUNT(*) AS n FROM dbo.portal_codigos WHERE email = @e AND creado > DATEADD(HOUR, -1, SYSDATETIMEOFFSET());", { e: email });
+  if (Number(rec[0]?.n ?? 0) >= 5) return { status: 429, body: { error: "Pediste muchos códigos. Espera una hora e intenta otra vez." } };
+  if (!(await __gtPuedeEntrar(email))) {
+    await __gtLog(email, null, "codigo_rechazado", null);
+    return { status: 200, body: { ok: true } }; // no revela si el correo existe
+  }
+  const code = String(__gtRandInt(0, 1e6)).padStart(6, "0");
+  await __gtQ("INSERT dbo.portal_codigos (email, code_hash, expira) VALUES (@e, @h, DATEADD(MINUTE, 10, SYSDATETIMEOFFSET()));", { e: email, h: __gtSha(email + "|" + code) });
+  const ctx = __gtCtx();
+  const html = `<div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;color:#2B2D33"><div style="border-top:5px solid #235BA8;padding:24px 8px"><div style="font-size:20px;font-weight:700;color:#235BA8">Gloval Tracking</div><p>Tu código para entrar al portal es:</p><div style="font-size:34px;font-weight:700;letter-spacing:8px;color:#235BA8;margin:16px 0">${code}</div><p style="color:#5F6673;font-size:13px">Vence en 10 minutos. Si no lo pediste, ignora este correo.</p><p style="color:#5F6673;font-size:12px">Gloval Shipping · Miami · Guayaquil · Lima · Panamá</p></div></div>`;
+  await sendMail(ctx.env, { from: ctx.env("MAIL_NOREPLY_FROM"), to: [email], subject: `Tu código de Gloval Tracking: ${code}`, html, saveToSentItems: false });
+  await __gtLog(email, null, "codigo_enviado", null);
+  return { status: 200, body: { ok: true } };
+}
+async function __gtEntrar(b) {
+  const email = String(b.email ?? "").trim().toLowerCase();
+  const code = String(b.codigo ?? "").replace(/\D/g, "");
+  if (!__gtEMAIL.test(email) || code.length !== 6) return { status: 400, body: { error: "Revisa el correo y el código de 6 dígitos." } };
+  const r = await __gtQ(`SELECT TOP (1) id, code_hash, intentos FROM dbo.portal_codigos
+     WHERE email = @e AND usado = 0 AND expira > SYSDATETIMEOFFSET() ORDER BY id DESC;`, { e: email });
+  const c = r[0];
+  if (!c || Number(c.intentos) >= 5) return { status: 401, body: { error: "El código venció o ya se usó. Pide uno nuevo." } };
+  if (!__gtIgual(c.code_hash, __gtSha(email + "|" + code))) {
+    await __gtQ("UPDATE dbo.portal_codigos SET intentos = intentos + 1 WHERE id = @i;", { i: Number(c.id) });
+    return { status: 401, body: { error: "Código incorrecto." } };
+  }
+  await __gtQ("UPDATE dbo.portal_codigos SET usado = 1 WHERE id = @i;", { i: Number(c.id) });
+  const staff = await __gtEsStaff(email);
+  if (!staff && !(await __gtPuedeEntrar(email))) return { status: 403, body: { error: "Este correo ya no tiene acceso." } };
+  const token = __gtRand(32).toString("base64url");
+  await __gtQ("INSERT dbo.portal_sesiones (token_hash, email, staff, expira) VALUES (@h, @e, @s, DATEADD(DAY, 30, SYSDATETIMEOFFSET()));", { h: __gtSha(token), e: email, s: staff });
+  await __gtLog(email, null, "entrar", staff ? "staff" : "cliente");
+  return { status: 200, body: { token, email, staff } };
+}
+var __gtCOLS = `w.wr_number, w.shipper, w.consignee, w.carrier, w.tracking_number, w.carrier_pro_number, w.status, w.pieces,
+  CAST(w.weight AS FLOAT) AS weight, w.weight_unit, CAST(w.volume_cft AS FLOAT) AS volume_cft, w.destination, w.destination_port,
+  CONVERT(NVARCHAR(10), COALESCE(w.entry_date, w.created_on), 23) AS fecha, CONVERT(NVARCHAR(30), w.created_at, 127) AS creado,
+  CONVERT(NVARCHAR(10), w.out_date, 23) AS salida, w.has_attachments,
+  (SELECT COUNT(*) FROM dbo.magaya_wr_attachments a WHERE a.wr_number = w.wr_number AND a.storage_path IS NOT NULL) AS adjuntos,
+  (SELECT COUNT(*) FROM dbo.magaya_wr_attachments a WHERE a.wr_number = w.wr_number AND a.is_photo = 1 AND a.storage_path IS NOT NULL) AS fotos,
+  (SELECT TOP (1) n.invoice_status FROM dbo.wh_notices n WHERE n.wr_number = w.wr_number ORDER BY n.created_at DESC) AS factura,
+  (SELECT TOP (1) CONVERT(NVARCHAR(30), n.sent_at, 127) FROM dbo.wh_notices n WHERE n.wr_number = w.wr_number AND n.sent_at IS NOT NULL ORDER BY n.sent_at DESC) AS avisado`;
+async function __gtDatos(ses, b) {
+  const al = await __gtAlcance(ses, b.cliente);
+  let clientes = null;
+  if (ses.staff) {
+    clientes = await __gtQ(`SELECT TOP (600) CAST(c.client_id AS NVARCHAR(36)) AS id,
+        COALESCE(MAX(cl.company_name), MAX(c.consignee_hint)) AS nombre
+      FROM dbo.client_notify_contacts c LEFT JOIN dbo.clients cl ON cl.id = c.client_id
+      WHERE c.client_id IS NOT NULL AND c.role = N'TO' GROUP BY c.client_id ORDER BY 2;`);
+  }
+  let wrs = [];
+  if (al.hints.length) {
+    wrs = await __gtQ(`SELECT TOP (300) ${__gtCOLS} FROM dbo.magaya_warehouse_receipts w
+      WHERE ${__gtFILTRO} AND (COALESCE(w.entry_date, w.created_on) >= DATEADD(DAY, -${__gtDIAS}, CAST(SYSDATETIMEOFFSET() AS DATE)) OR w.status = N'OnHand')
+      ORDER BY COALESCE(w.entry_date, w.created_on) DESC, w.wr_number DESC;`, { hints: JSON.stringify(al.hints) });
+  }
+  const vig = await __gtQ(`SELECT TOP (50) id, tracking, wr_number, CONVERT(NVARCHAR(30), creado, 127) AS creado, CONVERT(NVARCHAR(30), avisado_at, 127) AS avisado_at
+     FROM dbo.portal_vigilar WHERE email = @e AND borrado = 0 AND (client_id = TRY_CONVERT(uniqueidentifier, @c) OR (@c IS NULL AND client_id IS NULL)) ORDER BY id DESC;`, { e: ses.email, c: al.client_id });
+  if (!b.silencioso) __gtLog(ses.email, al.client_id, "datos", String(wrs.length));
+  return { status: 200, body: { email: ses.email, staff: ses.staff, cliente: { id: al.client_id, nombre: al.nombre }, clientes, wrs, vigilar: vig, dias: __gtDIAS } };
+}
+function __gtInterno(nombre) {
+  const n = String(nombre ?? "").toUpperCase();
+  return /\bC?HECK\s*ID\b/.test(n) || /\sID\.(PDF|JPG|JPEG|PNG)$/.test(n);
+}
+function __gtUrl(email, tipo, id) {
+  const exp = Math.floor(Date.now() / 1e3) + 3 * 3600;
+  const f = __gtFirma(`${tipo}|${id}|${exp}|${email}`);
+  return `/api/portal/archivo?t=${tipo}&id=${encodeURIComponent(id)}&e=${exp}&u=${encodeURIComponent(email)}&f=${f}`;
+}
+async function __gtWr(ses, b) {
+  const al = await __gtAlcance(ses, b.cliente);
+  const wrn = String(b.wr ?? "").trim();
+  if (!wrn || !al.hints.length) return { status: 404, body: { error: "Recibo no encontrado." } };
+  const h = await __gtQ(`SELECT TOP (1) ${__gtCOLS} FROM dbo.magaya_warehouse_receipts w WHERE w.wr_number = @wr AND ${__gtFILTRO};`, { wr: wrn, hints: JSON.stringify(al.hints) });
+  if (!h[0]) return { status: 404, body: { error: "Recibo no encontrado." } };
+  const items = await __gtQ(`SELECT TOP (60) COALESCE(NULLIF(description, N''), item_description, package_name) AS descripcion, package_name AS empaque, pieces,
+      CAST(COALESCE(peso_lb, weight) AS FLOAT) AS peso_lb, CAST(length AS FLOAT) AS largo, CAST(width AS FLOAT) AS ancho, CAST(height AS FLOAT) AS alto,
+      CAST(vol_cft AS FLOAT) AS vol_cft, supplier_invoice_number AS factura, supplier_po_number AS po
+     FROM dbo.magaya_wr_items WHERE wr_number = @wr ORDER BY id;`, { wr: wrn });
+  const adj = await __gtQ(`SELECT CAST(id AS NVARCHAR(36)) AS id, filename, content_type, size_bytes, is_photo
+     FROM dbo.magaya_wr_attachments WHERE wr_number = @wr AND storage_path IS NOT NULL ORDER BY is_photo DESC, created_at;`, { wr: wrn });
+  const archivos = adj.filter((a) => !__gtInterno(a.filename)).map((a) => ({ nombre: a.filename, tipo: a.content_type, peso: a.size_bytes, foto: !!a.is_photo, url: __gtUrl(ses.email, "a", a.id) }));
+  __gtLog(ses.email, al.client_id, "ver_wr", wrn);
+  return { status: 200, body: { wr: h[0], items, archivos, pdf: __gtUrl(ses.email, "p", wrn) } };
+}
+async function __gtVigilar(ses, b) {
+  const al = await __gtAlcance(ses, b.cliente);
+  if (b.borrar) {
+    await __gtQ("UPDATE dbo.portal_vigilar SET borrado = 1 WHERE id = @i AND email = @e;", { i: Number(b.borrar) || 0, e: ses.email });
+    return { status: 200, body: { ok: true } };
+  }
+  const t = String(b.tracking ?? "").trim().slice(0, 80);
+  const norm = t.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (norm.length < 6) return { status: 400, body: { error: "El tracking debe tener al menos 6 letras o números." } };
+  const n = await __gtQ("SELECT COUNT(*) AS n FROM dbo.portal_vigilar WHERE email = @e AND borrado = 0 AND avisado_at IS NULL;", { e: ses.email });
+  if (Number(n[0]?.n ?? 0) >= 50) return { status: 400, body: { error: "Ya vigilas 50 trackings. Borra alguno primero." } };
+  await __gtQ("INSERT dbo.portal_vigilar (email, client_id, tracking, tracking_norm) VALUES (@e, TRY_CONVERT(uniqueidentifier, @c), @t, @n);", { e: ses.email, c: al.client_id, t, n: norm });
+  __gtLog(ses.email, al.client_id, "vigilar", t);
+  return { status: 200, body: { ok: true } };
+}
+async function __gtArchivo(url) {
+  const t = url.searchParams.get("t"), id = url.searchParams.get("id") ?? "", e = Number(url.searchParams.get("e") ?? 0), u = url.searchParams.get("u") ?? "", f = url.searchParams.get("f") ?? "";
+  if (!t || !id || !u || e < Date.now() / 1e3 || !__gtIgual(f, __gtFirma(`${t}|${id}|${e}|${u}`))) return { status: 403, body: "Enlace vencido. Vuelve a abrir el recibo." };
+  const ctx = __gtCtx();
+  if (t === "a") {
+    const r = await __gtQ("SELECT TOP (1) filename, content_type, storage_path FROM dbo.magaya_wr_attachments WHERE id = TRY_CONVERT(uniqueidentifier, @i);", { i: id });
+    if (!r[0] || __gtInterno(r[0].filename)) return { status: 404, body: "No encontrado" };
+    const bytes = await getFile(ctx.env, "wr-attachments", r[0].storage_path);
+    if (!bytes) return { status: 404, body: "No encontrado" };
+    return { status: 200, bytes, tipo: r[0].content_type || "application/octet-stream", nombre: r[0].filename };
+  }
+  if (t === "p") {
+    const r = await pdfReplica(id);
+    if (!r.bytes) return { status: 502, body: "No se pudo generar el PDF del recibo. Intenta en un momento." };
+    return { status: 200, bytes: Buffer.from(r.bytes), tipo: "application/pdf", nombre: `${id}.pdf` };
+  }
+  return { status: 400, body: "Tipo inválido" };
+}
+
+app.http("portal-pagina", {
+  route: "portal/{*ruta}",
+  methods: ["GET"],
+  authLevel: "anonymous",
+  handler: async (req2, context) => {
+    const url = new URL(req2.url);
+    const ruta = String(req2.params?.ruta ?? "");
+    const seg = { "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY" };
+    try {
+      if (ruta === "logo.png") return { status: 200, headers: { ...seg, "Content-Type": "image/png", "Cache-Control": "public, max-age=86400" }, body: __gtLOGO };
+      if (ruta === "archivo") {
+        await __gtTablas();
+        const r = await __gtArchivo(url);
+        if (r.status !== 200) return { status: r.status, headers: { ...seg, "Content-Type": "text/plain; charset=utf-8" }, body: r.body };
+        const nombre = String(r.nombre).replace(/[^\w.\- ]/g, "_");
+        return { status: 200, headers: { ...seg, "Content-Type": r.tipo, "Cache-Control": "private, max-age=3600", "Content-Disposition": `${url.searchParams.get("d") ? "attachment" : "inline"}; filename="${nombre}"` }, body: r.bytes };
+      }
+      return { status: 200, headers: { ...seg, "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" }, body: __gtHTML };
+    } catch (e) {
+      context.error("[portal-pagina]", e instanceof Error ? e.message : String(e));
+      return { status: 500, headers: { "Content-Type": "text/plain; charset=utf-8" }, body: "Error interno" };
+    }
+  }
+});
+app.http("portal-api", {
+  route: "portal-api/{accion}",
+  methods: ["POST"],
+  authLevel: "anonymous",
+  handler: async (req2, context) => {
+    const headers = { "Cache-Control": "no-store" };
+    const accion = String(req2.params?.accion ?? "");
+    try {
+      await __gtTablas();
+      let b = {};
+      try { b = await req2.json(); } catch {}
+      if (!b || typeof b !== "object") b = {};
+      if (accion === "codigo") { const r = await __gtCodigo(b); return { status: r.status, headers, jsonBody: r.body }; }
+      if (accion === "entrar") { const r = await __gtEntrar(b); return { status: r.status, headers, jsonBody: r.body }; }
+      const ses = await __gtSesion(String(req2.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, ""));
+      if (!ses) return { status: 401, headers, jsonBody: { error: "Tu sesión venció. Entra otra vez." } };
+      if (b.cliente && !ses.staff) b.cliente = null;
+      const fn = { datos: __gtDatos, wr: __gtWr, vigilar: __gtVigilar }[accion];
+      if (accion === "salir") { await __gtQ("DELETE dbo.portal_sesiones WHERE token_hash = @h;", { h: __gtSha(String(req2.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "")) }); return { status: 200, headers, jsonBody: { ok: true } }; }
+      if (!fn) return { status: 404, headers, jsonBody: { error: "Acción desconocida" } };
+      const r = await fn(ses, b);
+      return { status: r.status, headers, jsonBody: r.body };
+    } catch (e) {
+      context.error("[portal-api]", accion, e instanceof Error ? e.message : String(e));
+      return { status: 500, headers, jsonBody: { error: "Error interno. Intenta en un momento." } };
+    }
+  }
+});
+// Pre-alertas: cada 10 min busca trackings vigilados que ya llegaron a la bodega y avisa por correo.
+app.timer("portal-prealertas--cada-10-min", {
+  schedule: "15 4-59/10 * * * *",
+  handler: async (_t, context) => {
+    if (String(process.env.TIMERS_PAUSADOS || "").split(",").map((s) => s.trim()).includes("portal-prealertas")) return;
+    try {
+      await __gtTablas();
+      const pend = await __gtQ(`SELECT TOP (200) id, email, CAST(client_id AS NVARCHAR(36)) AS client_id, tracking, tracking_norm FROM dbo.portal_vigilar
+        WHERE borrado = 0 AND avisado_at IS NULL AND creado > DATEADD(DAY, -90, SYSDATETIMEOFFSET()) ORDER BY id;`);
+      let avisos = 0;
+      for (const p of pend) {
+        const staff = await __gtEsStaff(p.email);
+        const al = await __gtAlcance({ email: p.email, staff }, p.client_id);
+        if (!al.hints.length) continue;
+        const m = await __gtQ(`SELECT TOP (1) w.wr_number, w.shipper, w.pieces, CAST(w.weight AS FLOAT) AS weight, w.carrier FROM dbo.magaya_warehouse_receipts w
+          WHERE ${__gtFILTRO} AND COALESCE(w.entry_date, w.created_on) >= DATEADD(DAY, -120, CAST(SYSDATETIMEOFFSET() AS DATE))
+            AND (REPLACE(REPLACE(UPPER(COALESCE(w.tracking_number, N'') + N'|' + COALESCE(w.carrier_pro_number, N'')), N' ', N''), N'-', N'') LIKE N'%' + @t + N'%'
+              OR EXISTS (SELECT 1 FROM dbo.magaya_wr_items i WHERE i.wr_number = w.wr_number AND REPLACE(REPLACE(UPPER(COALESCE(i.notes, N'')), N' ', N''), N'-', N'') LIKE N'%' + @t + N'%'))
+          ORDER BY w.created_at DESC;`, { hints: JSON.stringify(al.hints), t: p.tracking_norm });
+        if (!m[0]) continue;
+        const w = m[0], ctx = __gtCtx();
+        const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+        const html = `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#2B2D33"><div style="border-top:5px solid #235BA8;padding:24px 8px"><div style="font-size:20px;font-weight:700;color:#235BA8">Gloval Tracking</div><h2 style="margin:12px 0 4px">Llegó tu carga a la bodega de Miami</h2><p>El tracking <b>${esc(p.tracking)}</b> que vigilabas llegó en el recibo <b>${esc(w.wr_number)}</b>.</p><p>${esc(w.shipper)} · ${esc(w.pieces)} piezas · ${Math.round(Number(w.weight) || 0)} lb · ${esc(w.carrier)}</p><p><a href="https://api.gloval1.com/api/portal/" style="display:inline-block;background:#235BA8;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:700">Ver fotos y documentos</a></p></div></div>`;
+        await sendMail(ctx.env, { from: ctx.env("MAIL_NOREPLY_FROM"), to: [p.email], subject: `Llegó tu carga: ${p.tracking} · ${w.wr_number}`, html, saveToSentItems: false });
+        await __gtQ("UPDATE dbo.portal_vigilar SET wr_number = @w, avisado_at = SYSDATETIMEOFFSET() WHERE id = @i;", { w: w.wr_number, i: Number(p.id) });
+        avisos++;
+      }
+      if (avisos) context.log("[portal-prealertas]", avisos, "avisos");
+    } catch (e) { context.error("[portal-prealertas]", e instanceof Error ? e.message : String(e)); }
+  }
+});
+// ===== fin GLOVAL TRACKING =====
