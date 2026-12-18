@@ -137,7 +137,7 @@ async function __gtEntrar(b) {
   return { status: 200, body: { token, email, staff } };
 }
 var __gtCOLS = `w.wr_number, w.shipper, w.consignee, w.carrier, w.tracking_number, w.carrier_pro_number, w.status, w.pieces,
-  CAST(w.weight AS FLOAT) AS weight, w.weight_unit, CAST(w.volume_cft AS FLOAT) AS volume_cft, w.destination, w.destination_port,
+  CAST(w.weight AS FLOAT) AS weight, w.weight_unit, CAST(w.volume_cft AS FLOAT) AS volume_cft, CAST(w.volume_cbm AS FLOAT) AS volume_cbm, w.destination, w.destination_port,
   CONVERT(NVARCHAR(10), COALESCE(w.entry_date, w.created_on), 23) AS fecha, CONVERT(NVARCHAR(30), w.created_at, 127) AS creado,
   CONVERT(NVARCHAR(10), w.out_date, 23) AS salida, w.has_attachments,
   (SELECT MAX(x.n) FROM (SELECT COUNT(*) AS n FROM dbo.magaya_wr_attachments a WHERE a.wr_id = w.id AND a.storage_path IS NOT NULL
@@ -167,9 +167,10 @@ async function __gtDatos(ses, b) {
     // Primero elige los recibos (TOP) y recién después calcula adjuntos/fotos/aviso solo para esos.
     // "Todos los clientes" no filtra por consignee (antes LIKE '%%' + subconsultas por fila colgaba la consulta).
     const filtro = al.todos ? "1 = 1" : __gtFILTRO;
-    wrs = await __gtQ(`WITH b AS (SELECT TOP (${al.todos ? 500 : 300}) w.wr_number FROM dbo.magaya_warehouse_receipts w
+    // Los OnHand (en bodega) entran siempre primero: el semáforo de almacenaje necesita todos, también los viejos.
+    wrs = await __gtQ(`WITH b AS (SELECT TOP (${al.todos ? 3000 : 400}) w.wr_number FROM dbo.magaya_warehouse_receipts w
         WHERE ${filtro} AND (COALESCE(w.entry_date, w.created_on) >= DATEADD(DAY, -${__gtDIAS}, CAST(SYSDATETIMEOFFSET() AS DATE)) OR w.status = N'OnHand')
-        ORDER BY COALESCE(w.entry_date, w.created_on) DESC, w.wr_number DESC)
+        ORDER BY CASE WHEN w.status = N'OnHand' AND w.out_date IS NULL THEN 0 ELSE 1 END, COALESCE(w.entry_date, w.created_on) DESC, w.wr_number DESC)
       SELECT ${__gtCOLS} FROM b JOIN dbo.magaya_warehouse_receipts w ON w.wr_number = b.wr_number
       ORDER BY COALESCE(w.entry_date, w.created_on) DESC, w.wr_number DESC
       OPTION (RECOMPILE);`, { hints: JSON.stringify(al.hints) });
