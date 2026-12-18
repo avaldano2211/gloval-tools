@@ -84,6 +84,11 @@ table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;p
 .err{color:#B42318;font-size:14px;min-height:20px}
 .empty{color:var(--mut);padding:30px;text-align:center}
 footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;color:var(--mut);font-size:13px;border-top:1px solid var(--ln);padding-top:14px}
+.erow{cursor:pointer}.erow:hover td{background:var(--bg)}.erow.on td{background:#EAF1FB}
+.edet .steps{grid-template-columns:repeat(5,minmax(0,1fr))}
+.tl{display:flex;flex-direction:column;gap:0;border-left:3px solid var(--ln);margin-left:6px}.tl div{position:relative;padding:4px 0 12px 16px;font-size:14px}.tl div::before{content:'';position:absolute;left:-8px;top:8px;width:13px;height:13px;border-radius:50%;background:var(--card);border:3px solid var(--ln)}.tl .ok::before{background:var(--blue);border-color:var(--blue)}.tl .est{color:var(--mut)}.tl small{display:block;color:var(--mut);font-size:12px}
+.edet{background:var(--bg);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.eg{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}.eg div{background:var(--card);border-radius:10px;padding:10px;font-size:14px}.eg b{display:block;font-size:12px;color:var(--mut);font-weight:600;margin-bottom:2px}
 .hide{display:none!important}
 .sk{background:linear-gradient(90deg,var(--ln) 25%,#eef2f8 50%,var(--ln) 75%);background-size:200% 100%;animation:sk 1.2s infinite;border-radius:12px}
 @keyframes sk{to{background-position:-200% 0}}
@@ -156,6 +161,13 @@ footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;color:
 </div>
 </section>
 
+<section id="v-emb" class="card hide" style="padding:20px;display:flex;flex-direction:column;gap:14px">
+<div class="row" style="flex-wrap:wrap;gap:10px"><h2 style="font-size:20px">Mis embarques</h2><span style="display:flex;gap:8px;flex-wrap:wrap"><input class="inp" id="eq" style="min-width:240px" aria-label="Buscar embarque" placeholder="Buscar BL, booking, contenedor, destino…"><button class="btn pri" id="exl" type="button">Descargar Excel</button></span></div>
+<div id="eflt" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+<div class="scroll"><table><thead><tr><th>ETD</th><th>ETA</th><th>Estado</th><th>HBL</th><th>MBL</th><th>Naviera</th><th>Equipo</th><th>Destino</th><th>Consignee</th><th>Producto</th></tr></thead><tbody id="etb"></tbody></table></div>
+<p style="margin:0;color:var(--mut);font-size:13px" id="enota"></p>
+</section>
+
 <footer><span>Gloval Tracking · Gloval Shipping · Miami · Guayaquil · Lima · Panamá</span><span>Versión de prueba</span></footer>
 </div>
 </div>
@@ -167,7 +179,7 @@ const $=i=>document.getElementById(i);
 const esc=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const API='/api/portal-api/';
 let TOK='';try{TOK=localStorage.getItem('gt_tok')||''}catch{}
-let S={tab:'rec',flt:'todos',sel:null,q:'',ans:'',cli:'',D:null,det:null};
+let S={tab:'rec',flt:'todos',sel:null,q:'',ans:'',cli:'',D:null,det:null,E:null,Ecli:null,ef:'todos',eq:'',esel:null};
 try{S.cli=localStorage.getItem('gt_cli')||''}catch{}
 const ST={OnHand:['En bodega','#E3F4F7','#0E6573'],InTransit:['En tránsito','#E3ECF8','#235BA8'],Loaded:['Cargado','#E3ECF8','#235BA8'],Pending:['Pendiente','#E1E7F0','#3A3A3C'],Delivered:['Entregado','#E4F5EA','#1E7A3E'],Shipped:['Embarcado','#FDEBDD','#A84A0C']};
 const est=w=>w.salida?['Salió de bodega','#FDEBDD','#A84A0C']:(ST[w.status]||[w.status||'Recibido','#E1E7F0','#3A3A3C']);
@@ -200,8 +212,8 @@ function responder(t){const q=t.trim();const W=S.D?.wrs||[];if(!q){S.ans='';S.fl
 function render(){const D=S.D;if(!D)return;
  $('ue').textContent=D.email;$('cn').textContent=D.cliente?.nombre||(D.staff?'Personal Gloval':'');$('av').textContent=(D.cliente?.nombre||D.email||'G').trim()[0].toUpperCase();
  if(D.staff){$('staffbox').classList.remove('hide');if(!$('cli').options.length||$('cli').dataset.n!=D.clientes.length){$('cli').innerHTML='<option value="">Elige un cliente…</option>'+D.clientes.map(c=>`<option value="${esc(c.id)}">${esc(c.nombre)}</option>`).join('');$('cli').dataset.n=D.clientes.length}$('cli').value=S.cli||''}
- $('nav').innerHTML=[['rec','Recepciones'],['sal','Salidas'],['ale','Pre-alertas']].map(([k,l])=>`<button data-tab="${k}" class="${S.tab==k?'on':''}">${l}</button>`).join('');
- ['rec','sal','ale'].forEach(k=>$('v-'+k).classList.toggle('hide',S.tab!=k));
+ $('nav').innerHTML=[['rec','Recepciones'],['sal','Salidas'],['emb','Mis embarques'],['ale','Pre-alertas']].map(([k,l])=>`<button data-tab="${k}" class="${S.tab==k?'on':''}">${l}</button>`).join('');
+ ['rec','sal','emb','ale'].forEach(k=>$('v-'+k).classList.toggle('hide',S.tab!=k));document.querySelector('.hero').classList.toggle('hide',S.tab=='emb');$('kpis').classList.toggle('hide',S.tab=='emb');if(S.tab=='emb')renderEmb();
  const W=D.wrs,b=W.filter(w=>!w.salida),h=W.filter(w=>w.fecha==hoyISO()),n=W.filter(nov),s=W.filter(w=>w.salida);
  $('h1').innerHTML=D.staff&&!S.cli?'Elige un cliente arriba para ver su portal.':`Hola${D.cliente?.nombre?', '+esc(D.cliente.nombre):''}. Tienes <em>${b.length} recibo${b.length==1?'':'s'}</em> en la bodega de Miami.`;
  $('kpis').innerHTML=[['En bodega Miami',num(b.reduce((a,w)=>a+(w.pieces||0),0))+' pzs',num(b.reduce((a,w)=>a+(w.weight||0),0))+' lb · '+num(b.reduce((a,w)=>a+(w.volume_cft||0),0))+' ft³','var(--ink)'],['Llegaron hoy',h.length,num(h.reduce((a,w)=>a+(w.pieces||0),0))+' piezas · '+h.reduce((a,w)=>a+(w.fotos||0),0)+' fotos','var(--blue)'],['Con novedad',n.length,n.length?'Falta factura comercial':'Todo en orden','#C25A12'],['Salieron de bodega',s.length,'Últimos '+D.dias+' días','var(--teal)']].map(k=>`<div class="card kpi"><div class="lbl">${k[0]}</div><b style="color:${k[3]}">${k[1]}</b><small>${k[2]}</small></div>`).join('');
@@ -233,8 +245,73 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(e.ta
  else if(d.del){call('vigilar',{borrar:+d.del,cliente:S.cli||null}).then(()=>cargar(true)).catch(x=>toast(x.message))}});
 addEventListener('keydown',e=>{if(!$('modal').innerHTML)return;if(e.key=='Escape')$('modal').innerHTML='';else if(e.key=='ArrowRight')window.__ph.i++;else if(e.key=='ArrowLeft')window.__ph.i--});
 $('af').addEventListener('submit',e=>{e.preventDefault();responder($('q').value);S.tab='rec';render()});
-$('cli').addEventListener('change',()=>{S.cli=$('cli').value;try{localStorage.setItem('gt_cli',S.cli)}catch{}S.sel=null;S.det=null;S.ans='';S.flt='todos';$('det').innerHTML='<div class="empty">Cargando…</div>';cargar().catch(x=>toast(x.message))});
+$('cli').addEventListener('change',()=>{S.cli=$('cli').value;try{localStorage.setItem('gt_cli',S.cli)}catch{}S.sel=null;S.det=null;S.ans='';S.flt='todos';S.esel=null;S.ef='todos';$('det').innerHTML='<div class="empty">Cargando…</div>';cargar().catch(x=>toast(x.message))});
 $('wf').addEventListener('submit',async e=>{e.preventDefault();$('we').textContent='';const t=$('wt').value.trim();if(!t)return;try{await call('vigilar',{tracking:t,cliente:S.cli||null});$('wt').value='';toast('Pre-alerta activada. Te avisamos cuando llegue '+t+'.');cargar(true)}catch(x){$('we').textContent=x.message}});
+// ---- Mis embarques ----
+const EST={ENT:['Entregado','#E4F5EA','#1E7A3E'],ARR:['Arribado','#E3F4F7','#0E6573'],TRA:['En tránsito','#E3ECF8','#235BA8'],ZAR:['Por zarpar','#FDEBDD','#A84A0C']};
+const eest=e=>{const h=hoyISO();if(e.estado=='ENTREGADA')return'ENT';if(e.estado=='LLEGO'||(e.eta&&e.eta<=h))return'ARR';if(e.estado=='EN_TRANSITO'||(e.etd&&e.etd<=h))return'TRA';return'ZAR'};
+const conts=e=>String(e.contenedor||'').toUpperCase().match(/[A-Z]{4}\s?\d{6,7}/g)||[];
+const equipo=e=>{const c=conts(e);if(e.modo=='AEREO')return'Aéreo';if(c.length)return c.length+' contenedor'+(c.length==1?'':'es');return e.tipo_carga||''};
+const fd=s=>{if(!s)return'';const [y,m,d]=s.split('-');return d+'/'+m+'/'+y};
+let cargandoE=false;
+async function cargarEmb(){if(cargandoE)return;cargandoE=true;$('etb').innerHTML='<tr><td colspan="10"><div class="sk" style="height:120px"></div></td></tr>';try{const r=await call('embarques',{cliente:S.cli||null});S.E=r.embarques;S.NV={};S.Ecli=S.cli;S.Eanios=r.anios}catch(x){S.E=[];toast(x.message)}cargandoE=false;renderEmb()}
+function visE(){const q=S.eq.trim().toUpperCase();return(S.E||[]).filter(e=>(S.ef=='todos'||eest(e)==S.ef)&&(!q||[e.hbl,e.house,e.mbl,e.booking,e.contenedor,e.destino,e.origen,e.naviera,e.consignee,e.notify,e.mercaderia].join(' ').toUpperCase().includes(q)))}
+function renderEmb(){if(S.E===null||S.Ecli!==S.cli){if(S.D?.staff&&!S.cli){$('etb').innerHTML='<tr><td colspan="10" class="empty">Elige un cliente arriba.</td></tr>';$('eflt').innerHTML='';return}cargarEmb();return}
+ const E=S.E,c={};E.forEach(e=>{const k=eest(e);c[k]=(c[k]||0)+1});
+ $('eflt').innerHTML=[['todos','Todos · '+E.length],['ZAR','Por zarpar · '+(c.ZAR||0)],['TRA','En tránsito · '+(c.TRA||0)],['ARR','Arribados · '+(c.ARR||0)],['ENT','Entregados · '+(c.ENT||0)]].map(([k,l])=>`<button class="pill${S.ef==k?' on':''}" data-ef="${k}">${esc(l)}</button>`).join('');
+ const V=visE();
+ $('etb').innerHTML=V.length?V.map(e=>{const k=EST[eest(e)];const row=`<tr class="erow${S.esel==e.id?' on':''}" data-eid="${esc(e.id)}"><td>${esc(fd(e.etd))}</td><td>${esc(fd(e.eta))}</td><td><span class="chip" style="background:${k[1]};color:${k[2]}">${k[0]}</span></td><td class="mono">${esc(e.hbl||e.house||'')}</td><td class="mono">${esc(e.mbl||'')}</td><td>${esc(e.naviera||'')}</td><td>${esc(equipo(e))}</td><td>${esc(e.destino||'')}</td><td>${esc(String(e.consignee||'').split('\n')[0])}</td><td>${esc(String(e.mercaderia||'').slice(0,60))}</td></tr>`;return S.esel==e.id?row+`<tr><td colspan="10">${detEmb(e)}</td></tr>`:row}).join(''):`<tr><td colspan="10" class="empty">${S.E.length?'Ningún embarque con ese filtro.':'No encontramos embarques de este cliente en los últimos '+(S.Eanios||4)+' años.'}</td></tr>`;
+ $('enota').textContent=E.length?'El estado se calcula con las fechas de zarpe y llegada. Pronto: seguimiento en vivo con la naviera.':''}
+function detEmb(e){const k=eest(e),o=['ZAR','TRA','ARR','ENT'].indexOf(k);const pasos=['Reserva','Zarpó','En tránsito','Arribó','Entregado'];let paso=[0,2,3,4][o];const tv=S.NV?.[e.id]?.tracking?.tramos;if(tv?.length&&k!='ENT'){const u=tv[tv.length-1];paso=(u.ata||u.descargado)?3:tv.some(x=>x.atd)?2:0}const c=conts(e);
+ const f=(l,v)=>v?`<div><b>${l}</b>${esc(v)}</div>`:'';
+ return `<div class="edet"><div class="steps">${pasos.map((l,i)=>`<div class="${i<paso?'d':i==paso?'c':''}"><i></i>${l}</div>`).join('')}</div>
+ <div class="eg">${f('HBL',e.hbl||e.house)}${f('MBL',e.mbl)}${f('Booking',e.booking)}${f('Naviera',e.naviera)}${f('Nave / viaje',[e.nave,e.viaje].filter(Boolean).join(' · '))}${f('Origen',e.origen)}${f('Destino',e.destino)}${f('ETD (zarpe)',fd(e.etd))}${f('ETA (llegada)',fd(e.eta))}${f('Condición',e.incoterm)}${f('Piezas',e.piezas)}${f('Peso',e.peso_kg?num(e.peso_kg)+' kg':'')}${f('Volumen',e.volumen_m3?Number(e.volumen_m3).toLocaleString('es-EC',{maximumFractionDigits:2})+' m³':'')}${f('Sello',e.sello)}</div>
+ ${c.length?`<div><div class="lbl" style="margin-bottom:6px">Contenedores · ${c.length}</div><div style="display:flex;gap:6px;flex-wrap:wrap">${c.map(x=>`<span class="chip mono" style="background:var(--card);color:var(--ink);border:1px solid var(--ln)">${esc(x)}</span>`).join('')}</div></div>`:''}
+ <div id="nv-${esc(e.id)}">${navHtml(e)}</div>
+ <div class="eg">${f('Shipper',e.shipper)}${f('Consignee',e.consignee)}${f('Notify',e.notify)}${f('Producto',e.mercaderia)}</div></div>`}
+// XLSX mínimo (sin librerías): zip sin compresión con hoja de texto.
+const crcT=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+const crc=b=>{let c=0xFFFFFFFF;for(let i=0;i<b.length;i++)c=crcT[(c^b[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0};
+function zip(files){const te=new TextEncoder(),parts=[],cen=[];let off=0;
+ for(const [n,txt] of files){const nm=te.encode(n),d=te.encode(txt),c=crc(d);const h=new DataView(new ArrayBuffer(30));h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint32(14,c,true);h.setUint32(18,d.length,true);h.setUint32(22,d.length,true);h.setUint16(26,nm.length,true);parts.push(new Uint8Array(h.buffer),nm,d);
+  const ch=new DataView(new ArrayBuffer(46));ch.setUint32(0,0x02014b50,true);ch.setUint16(4,20,true);ch.setUint16(6,20,true);ch.setUint32(16,c,true);ch.setUint32(20,d.length,true);ch.setUint32(24,d.length,true);ch.setUint16(28,nm.length,true);ch.setUint32(42,off,true);cen.push(new Uint8Array(ch.buffer),nm);off+=30+nm.length+d.length}
+ const cl=cen.reduce((a,x)=>a+x.length,0),e=new DataView(new ArrayBuffer(22));e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,cl,true);e.setUint32(16,off,true);return new Blob([...parts,...cen,new Uint8Array(e.buffer)],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})}
+function excelEmb(){const V=visE();if(!V.length){toast('No hay embarques para descargar.');return}
+ const H=['CONSIGNEE','NOTIFY','PRODUCTO','ETD','ETA','HBL','MBL','BOOKING','ORIGEN','DESTINO','CONDICION','EQUIPO','CONTENEDORES','NAVIERA','NAVE / VIAJE','STATUS','PIEZAS','PESO KG','VOLUMEN M3'];
+ const R=V.map(e=>[String(e.consignee||'').split('\n')[0],String(e.notify||'').split('\n')[0],e.mercaderia,fd(e.etd),fd(e.eta),e.hbl||e.house,e.mbl,e.booking,e.origen,e.destino,e.incoterm,equipo(e),conts(e).join(', '),e.naviera,[e.nave,e.viaje].filter(Boolean).join(' / '),EST[eest(e)][0].toUpperCase(),e.piezas,e.peso_kg,e.volumen_m3]);
+ const x=v=>String(v??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g,'');
+ const col=i=>String.fromCharCode(65+i);
+ const fila=(r,ri)=>`<row r="${ri}">${r.map((v,i)=>typeof v=='number'?`<c r="${col(i)}${ri}"><v>${v}</v></c>`:`<c r="${col(i)}${ri}" t="inlineStr"${ri==1?' s="1"':''}><is><t xml:space="preserve">${x(v)}</t></is></c>`).join('')}</row>`;
+ const sheet=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${H.map((h,i)=>`<col min="${i+1}" max="${i+1}" width="${[34,30,30,11,11,18,18,16,18,18,10,14,30,16,22,14,8,10,10][i]}" customWidth="1"/>`).join('')}</cols><sheetData>${[H,...R].map((r,i)=>fila(r,i+1)).join('')}</sheetData><autoFilter ref="A1:${col(H.length-1)}${R.length+1}"/></worksheet>`;
+ const styles=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF235BA8"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+ const nombre=(S.D?.cliente?.nombre||'cliente').replace(/[^A-Za-z0-9]+/g,'_').slice(0,40);
+ const b=zip([['[Content_Types].xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>'],
+  ['_rels/.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+  ['xl/workbook.xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Embarques" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">Embarques!$A$1:$'+col(H.length-1)+'$'+(R.length+1)+'</definedName></definedNames></workbook>'],
+  ['xl/_rels/workbook.xml.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'],
+  ['xl/styles.xml',styles],['xl/worksheets/sheet1.xml',sheet]]);
+ const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`Embarques_${nombre}_${hoyISO()}.xlsx`;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);call('embarques',{cliente:S.cli||null,silencioso:true,excel:true}).catch(()=>{})}
+// Seguimiento en vivo de la naviera (COSCO por ahora)
+const EVES={'Loaded at First POL':'Cargado en el buque en origen','Empty Equipment Returned':'Contenedor vacío devuelto','Discharged at Last POD':'Descargado en el puerto de destino','Gate-In at First POL':'Ingresó al puerto de origen','Gate-Out from Final Hub':'Salió del puerto de destino','Empty Equipment Despatched':'Contenedor vacío retirado','Loaded at T/S Port':'Cargado en transbordo','Cargo Received':'Carga recibida en el puerto','Discharged at T/S Port':'Descargado en transbordo'};
+const fdh=s=>{if(!s)return'';const [d,t]=String(s).split(' ');return fd(d)+(t?' '+t:'')};
+function navHtml(e){const N=S.NV?.[e.id];if(N===undefined){setTimeout(()=>cargarNav(e.id),0);return'<div class="sk" style="height:70px"></div>'}
+ if(!N.tracking)return N.motivo?`<div class="lbl">Seguimiento de la naviera</div><div style="color:var(--mut);font-size:14px">${esc(N.motivo)}</div>`:'';
+ const t=N.tracking,v=t.tramos||[],P=[];
+ v.forEach((x,i)=>{const pre=v.length>1?`Tramo ${i+1}: `:'';
+  if(x.cargado)P.push([true,pre+'Cargado en '+x.carga,x.cargado,x.buque+' · viaje '+x.viaje]);
+  P.push([!!x.atd,pre+(x.atd?'Zarpó de ':'Zarpe estimado de ')+x.carga,x.atd||x.etd,x.buque]);
+  P.push([!!x.ata,pre+(x.ata?'Llegó a ':'Llegada estimada a ')+x.descarga,x.ata||x.eta,'']);
+  if(x.descargado)P.push([true,pre+'Descargado en '+x.descarga,x.descargado,'']);});
+ (t.contenedores||[]).forEach(c=>{const u=c.eventos?.[0];if(u)P.push([true,(EVES[u.evento]||u.evento)+' · '+c.numero,u.fecha,u.lugar])});
+ P.sort((a,b)=>String(a[2]).localeCompare(String(b[2])));
+ const ult=v[v.length-1];
+ return `<div class="row" style="flex-wrap:wrap"><div class="lbl">Seguimiento de ${esc(t.naviera)} · en vivo</div><div style="font-size:12px;color:var(--mut)">Consultado ${esc(new Date(t.consultado).toLocaleString('es-EC',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}))}</div></div>
+ <div class="eg">${ult?`<div><b>Buque / viaje</b>${esc(ult.buque+' · '+ult.viaje)}</div><div><b>${ult.ata?'Llegó':'ETA de la naviera'}</b>${esc(fdh(ult.ata||ult.eta))}</div>`:''}${t.pol?`<div><b>Terminal de origen</b>${esc(t.pol)}</div>`:''}${t.pod?`<div><b>Terminal de destino</b>${esc(t.pod)}</div>`:''}${(t.contenedores||[]).length?`<div><b>Equipo</b>${esc(t.contenedores.map(c=>c.tipo).filter(Boolean).join(', '))}</div>`:''}</div>
+ <div class="tl">${P.map(([ok,l,f,d])=>`<div class="${ok?'ok':'est'}"><b>${esc(l)}</b><small>${esc(fdh(f))}${d?' · '+esc(d):''}</small></div>`).join('')}</div>`}
+async function cargarNav(id){if(!S.NV)S.NV={};if(S.NV[id]!==undefined||cargarNav[id])return;cargarNav[id]=1;try{S.NV[id]=await call('naviera',{id,cliente:S.cli||null})}catch(x){S.NV[id]={tracking:null,motivo:x.message}}cargarNav[id]=0;if(S.esel==id)renderEmb()}
+$('eq').addEventListener('input',()=>{S.eq=$('eq').value;renderEmb()});
+$('exl').addEventListener('click',excelEmb);
+document.addEventListener('click',e=>{const t=e.target.closest('[data-ef],[data-eid]');if(!t)return;if(t.dataset.ef){S.ef=t.dataset.ef;renderEmb()}else if(t.dataset.eid){S.esel=S.esel==t.dataset.eid?null:t.dataset.eid;renderEmb()}});
 if(TOK)iniciar();
 }
 </script>
