@@ -161,8 +161,14 @@ async function __gtDatos(ses, b) {
   return { status: 200, body: { email: ses.email, staff: ses.staff, cliente: { id: al.client_id, nombre: al.nombre }, clientes, wrs, vigilar: vig, dias: __gtDIAS } };
 }
 function __gtInterno(nombre) {
-  const n = String(nombre ?? "").toUpperCase();
-  return /\bC?HECK\s*ID\b/.test(n) || /\sID\.(PDF|JPG|JPEG|PNG)$/.test(n);
+  const n = String(nombre ?? "").toUpperCase().trim();
+  if (/\bC?HECK\s*ID\b/.test(n) || /\sID\.(PDF|JPG|JPEG|PNG)$/.test(n)) return true;
+  // Identificación del chofer que entrega: la bodega la sube con el nombre de la persona ("BRAULIO GORIS XPO.pdf").
+  // Nombre solo de letras (2-5 palabras, sin números) y sin palabra de documento comercial => interno.
+  const base = n.replace(/\.[A-Z0-9]{2,5}$/, "").replace(/[_-]+/g, " ").trim();
+  if (/^BINDER IMAGE/.test(base)) return false;
+  const doc = /\b(INV|INVOICE|FACTURA|FACT|PACKING|PACKLIST|LIST|PL|BOL|BL|AWB|HAWB|BILL|LADING|POD|DELIVERY|RECEIPT|RECIBO|CERT|CERTIFICATE|CERTIFICADO|COMMERCIAL|COMERCIAL|PROFORMA|ORDER|ORDEN|PO|QUOTE|COTIZACION|SDS|MSDS|DATA|SHEET|MANIFEST|GUIA|LABEL|ETIQUETA|PICTURE|PHOTO|FOTO|IMAGE|IMG|SCAN|DOC|DOCUMENT|DOCUMENTS|DOCUMENTOS)\b/;
+  return !/\d/.test(base) && /^[A-ZÁÉÍÓÚÑÜ.]+( [A-ZÁÉÍÓÚÑÜ.]+){1,4}$/.test(base) && !doc.test(base);
 }
 function __gtUrl(email, tipo, id) {
   const exp = Math.floor(Date.now() / 1e3) + 3 * 3600;
