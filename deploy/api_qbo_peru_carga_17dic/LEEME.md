@@ -146,3 +146,7 @@
 - Acción comparar_cuenta {num, desde, hasta}: mayor QBO por GUID vs mayor Magaya por documento.
 - Alias de cuentas sin número no pisa las de QP_SIN_NUMERO (el cuadre mostraba fondos no depositados duplicado).
 - Reversa: publicar api_qbo_peru_carga21_18dic.zip.
+
+## carga23 (18-dic)
+- rehacer (carga22) no limpiaba las claves parte|guid|* (RC1, AJ1, partes de asiento): comoAsiento reutilizaba los Id de asientos ya borrados y el RC nuevo no se creaba (F001-19544 y F001-19546 quedaron con su CxC en 1211). Ahora borra esos asientos y limpia las claves.
+- Zip: api_qbo_peru_carga23_18dic.zip (= carga22 vivo + este cambio). Reversa: api_qbo_peru_carga22_18dic.zip.
