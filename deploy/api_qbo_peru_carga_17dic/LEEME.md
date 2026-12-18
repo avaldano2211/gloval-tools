@@ -124,3 +124,8 @@
 - Facturas/NC sin tasa exacta (F001-12748, F001-10030): tasa de la línea mayor + asiento "AJ" (diferencia de soles por línea de ingreso contra la cuenta FX de QBO; el RC de la CxC manda lo mismo al revés a FX, que queda en 0).
 - Cobros/cheques/asientos con todo en 0 se marcan Vacio (antes error sin_lineas).
 - Zip api_qbo_peru_carga19_18dic.zip (= carga18 + esto). Reversa: api_qbo_peru_carga18_17dic.zip.
+
+## carga20 (18-dic) — parte de api_portal_tracking3_18dic.zip (portal Gloval Tracking)
+- Cuadre por MES y por ENTIDAD: acción comparar_pedir {hasta} -> el timer (siguiente tick) calcula y guarda comparar/<hasta>.json; comparar_leer {hasta, parte: meses|mes|entidades}.
+- Factura/NC en 0: RC marcado 'no' (antes rcErr sin_lineas cada corrida).
+- Reversa: deploy/api_portal_tracking_18dic/api_portal_tracking3_18dic.zip.
