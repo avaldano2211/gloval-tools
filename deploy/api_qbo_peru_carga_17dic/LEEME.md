@@ -154,3 +154,7 @@
 ## carga24 (18-dic)
 - Centavos de TC: QBO manda a su cuenta FX de sistema ("ganancias o pérdidas de cambio") centavos de redondeo; en Magaya están en la CxP. Acción centavos_fx_ver {desde,hasta} (solo muestra) y config.centavosFx={desde,hasta}: el timer (paso 1d) hace por documento un asiento "CX" (solo soles) de la cuenta FX a la CxP del documento (cabecera o la CxP de mayor importe). Se guarda en estado .cx y rehacer lo borra.
 - Zip: api_qbo_peru_carga24_18dic.zip (= carga23 vivo + esto). Reversa: api_qbo_peru_carga23_18dic.zip. Para deshacer los CX: borrar los asientos con DocNumber *-CX*.
+
+## carga25 (18-dic)
+- El timer ya no sale temprano (cursor > hasta) si hay config.centavosFx o config.rehacer pendientes: los procesa cada 10 min en vez de una vez por hora.
+- Zip: api_qbo_peru_carga25_18dic.zip (= carga24 vivo + esto). Reversa: api_qbo_peru_carga24_18dic.zip.
