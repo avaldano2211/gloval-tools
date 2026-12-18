@@ -119,3 +119,8 @@
 ## carga18 (17-dic)
 - Desde ago-2025 Magaya usa cuentas de sistema "Ocean/Air/Ground Freight Income/Cost" (QBO 266-271), subcuentas de 104/105 inactivas: QBO rechazaba la reactivación ("Active el cuenta principal primero") y eso trababa TODA la corrida (1.663 errores 17:21Z). Ahora se reactiva primero la cuenta padre; si una reactivación falla solo fallan los documentos que usan esa cuenta (cuenta_inactiva).
 - Zip api_qbo_peru_carga18_17dic.zip (= carga17 + esto). Reversa: api_qbo_peru_carga17_17dic.zip.
+
+## carga19 (18-dic)
+- Facturas/NC sin tasa exacta (F001-12748, F001-10030): tasa de la línea mayor + asiento "AJ" (diferencia de soles por línea de ingreso contra la cuenta FX de QBO; el RC de la CxC manda lo mismo al revés a FX, que queda en 0).
+- Cobros/cheques/asientos con todo en 0 se marcan Vacio (antes error sin_lineas).
+- Zip api_qbo_peru_carga19_18dic.zip (= carga18 + esto). Reversa: api_qbo_peru_carga18_17dic.zip.
