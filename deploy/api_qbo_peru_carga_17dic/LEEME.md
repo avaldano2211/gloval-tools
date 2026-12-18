@@ -136,3 +136,13 @@
 - comoAsiento: descuadre de 1-2 centavos guardado así en Magaya va a la puente 9999901.
 - Cuentas QBO sin número se mapean por nombre a la cuenta Magaya sin número del mismo nombre.
 - Reversa: publicar api_qbo_peru_carga20_18dic.zip.
+
+## carga22 (18-dic ~06:00Z) — api_qbo_peru_carga22_18dic.zip (base: carga21 vivo)
+- Ediciones en Magaya: huella contable por documento (qpHuella) guardada en estado (hx). Paso 1c del timer revisa los
+  documentos con range_day >= hasta-8 (config.edicionesDias): si la huella cambió, rehacer(): borra sus asientos (AJ/RC/
+  asiento) y ACTUALIZA en su lugar el objeto principal (factura/bill/cobro: mantiene enlaces), requestid con versión (#vN).
+  Anulado después de cargado: se borra en QBO. La primera vez sin hx solo guarda la huella (línea base).
+- config.rehacer = [GUIDs] fuerza rehacer en la próxima corrida (acción config acepta rehacer y edicionesDias).
+- Acción comparar_cuenta {num, desde, hasta}: mayor QBO por GUID vs mayor Magaya por documento.
+- Alias de cuentas sin número no pisa las de QP_SIN_NUMERO (el cuadre mostraba fondos no depositados duplicado).
+- Reversa: publicar api_qbo_peru_carga21_18dic.zip.
