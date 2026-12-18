@@ -77,6 +77,8 @@ async function __gtSesion(token) {
 async function __gtAlcance(ses, clientePedido) {
   if (ses.staff) {
     if (!clientePedido) return { staff: true, client_id: null, hints: [], nombre: null };
+    // "Todos los clientes": pista vacía => LIKE '%%' coincide con todo consignee/shipper.
+    if (clientePedido === "TODOS") return { staff: true, todos: true, client_id: null, hints: [""], nombre: "Todos los clientes" };
     const filas = await __gtQ(`SELECT CAST(c.client_id AS NVARCHAR(36)) AS client_id, c.consignee_hint, cl.company_name
       FROM dbo.client_notify_contacts c LEFT JOIN dbo.clients cl ON cl.id = c.client_id
       WHERE c.client_id = TRY_CONVERT(uniqueidentifier, @c) AND c.consignee_hint IS NOT NULL;`, { c: clientePedido });
@@ -162,7 +164,7 @@ async function __gtDatos(ses, b) {
   }
   let wrs = [];
   if (al.hints.length) {
-    wrs = await __gtQ(`SELECT TOP (300) ${__gtCOLS} FROM dbo.magaya_warehouse_receipts w
+    wrs = await __gtQ(`SELECT TOP (${al.todos ? 1000 : 300}) ${__gtCOLS} FROM dbo.magaya_warehouse_receipts w
       WHERE ${__gtFILTRO} AND (COALESCE(w.entry_date, w.created_on) >= DATEADD(DAY, -${__gtDIAS}, CAST(SYSDATETIMEOFFSET() AS DATE)) OR w.status = N'OnHand')
       ORDER BY COALESCE(w.entry_date, w.created_on) DESC, w.wr_number DESC;`, { hints: JSON.stringify(al.hints) });
   }
