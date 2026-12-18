@@ -138,7 +138,7 @@ async function __gtEntrar(b) {
 }
 var __gtCOLS = `w.wr_number, w.shipper, w.consignee, w.carrier, w.tracking_number, w.carrier_pro_number, w.status, w.pieces,
   CAST(w.weight AS FLOAT) AS weight, w.weight_unit, CAST(w.volume_cft AS FLOAT) AS volume_cft, CAST(w.volume_cbm AS FLOAT) AS volume_cbm, w.destination, w.destination_port,
-  CONVERT(NVARCHAR(10), COALESCE(w.entry_date, w.created_on), 23) AS fecha, CONVERT(NVARCHAR(30), w.created_at, 127) AS creado,
+  CONVERT(NVARCHAR(10), (SELECT MIN(v.d) FROM (VALUES (CAST(w.entry_date AS DATE)), (CAST(w.created_on AS DATE)), (CAST(w.created_at AS DATE))) v(d)), 23) AS fecha, CONVERT(NVARCHAR(30), w.created_at, 127) AS creado,
   CONVERT(NVARCHAR(10), w.out_date, 23) AS salida, w.has_attachments,
   (SELECT MAX(x.n) FROM (SELECT COUNT(*) AS n FROM dbo.magaya_wr_attachments a WHERE a.wr_id = w.id AND a.storage_path IS NOT NULL
      UNION ALL SELECT COUNT(*) FROM dbo.wh_notices n2 CROSS APPLY OPENJSON(CASE WHEN ISJSON(n2.attachments) = 1 THEN n2.attachments END) WITH (kind NVARCHAR(20) '$.kind') j
