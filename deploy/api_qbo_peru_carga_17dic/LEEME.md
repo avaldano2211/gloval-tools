@@ -129,3 +129,10 @@
 - Cuadre por MES y por ENTIDAD: acción comparar_pedir {hasta} -> el timer (siguiente tick) calcula y guarda comparar/<hasta>.json; comparar_leer {hasta, parte: meses|mes|entidades}.
 - Factura/NC en 0: RC marcado 'no' (antes rcErr sin_lineas cada corrida).
 - Reversa: deploy/api_portal_tracking_18dic/api_portal_tracking3_18dic.zip.
+
+## carga21 (18-dic ~04:58Z) — api_qbo_peru_carga21_18dic.zip (base: carga20 vivo, con portal tracking3)
+- Cuadre 2026-12-16 (comparar): ingresos, costo y utilidad bruta IGUALES al centavo en los 43 meses. Diferencias: cobro 3057124 (9.870,32) y cheque 750 (1.630,43) sin cargar; centavos de TC en CxP USD y cuenta FX de QBO.
+- Cuenta QBO nueva id 633 "Cuentas por cobrar - USD" (AR, USD, número 9999902) = cuenta de sistema Magaya sin número; QP_SIN_NUMERO la mapea. Comparación usa la clave N: para la 633.
+- comoAsiento: descuadre de 1-2 centavos guardado así en Magaya va a la puente 9999901.
+- Cuentas QBO sin número se mapean por nombre a la cuenta Magaya sin número del mismo nombre.
+- Reversa: publicar api_qbo_peru_carga20_18dic.zip.
