@@ -311,23 +311,29 @@ async function __maDia() {
   try {
     const b = __maCont().getBlockBlobClient('_estado/dia.json');
     const ofs = (await b.exists()) ? (JSON.parse((await b.downloadToBuffer()).toString('utf8')).oficinas || []) : ['PE'];
-    __maDiaCache = { t: Date.now(), ofs: ofs.filter((o) => ['EC', 'PA', 'PE'].includes(o)) };
+    __maDiaCache = { t: Date.now(), ofs: ofs.filter((o) => ['US', 'EC', 'PA', 'PE'].includes(o)) };
   } catch (e) { __maDiaCache = { t: Date.now(), ofs: [] }; }
   return __maDiaCache.ofs;
 }
 function __maOficinasAhora(d = new Date(), dia = []) {
   const h = d.getUTCHours(), mi = d.getUTCMinutes();
-  // Noche NY: 18:00-07:59 (EST = UTC-5) -> 23:00-12:59 UTC. De día solo las oficinas de _estado/dia.json (no USA).
-  if (!(h >= 23 || h <= 12)) return { oficinas: dia.slice(), fin: d.getTime() + 9 * 60000, finUS: d.getTime(), dia: true };
+  // Noche NY: 18:00-07:59 (EST = UTC-5) -> 23:00-12:59 UTC. De día solo las oficinas de _estado/dia.json.
+  // 18-dic (Andrés: "el fin de semana trabaja 24 horas... desde las 6 p.m. hasta el lunes 8 a.m."): sábado y domingo UTC = noche todo el día.
+  const finde = [0, 6].includes(d.getUTCDay());
+  const usHueco = (mi < 31 || mi >= 56) && ![5, 6, 7, 8].includes(h);
+  const finUSde = (fin) => (mi < 31 ? Math.min(fin, Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), h, 31, 0)) : fin);
+  if (!finde && !(h >= 23 || h <= 12)) {
+    // De día USA solo si está en dia.json, y con el mismo hueco de QBO.
+    const fin = d.getTime() + 9 * 60000;
+    const ofsD = dia.filter((o) => o !== 'US' || usHueco);
+    return { oficinas: ofsD, fin, finUS: ofsD.includes('US') ? finUSde(fin) : d.getTime(), dia: true };
+  }
   const ofs = ['EC', 'PA', 'PE'];
   let fin = d.getTime() + 9 * 60000;
-  if (h === 12) fin = Math.min(fin, Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 12, 55, 0));
+  if (h === 12 && !finde) fin = Math.min(fin, Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 12, 55, 0));
   let finUS = fin;
   // 17-dic (Andrés: "darle más en las noches"): USA usa :00-:31 y :56-:59 (QBO usa Magaya USA :35-:55); fuera solo 05-08 UTC (502 nocturno de Magaya USA).
-  if ((mi < 31 || mi >= 56) && ![5, 6, 7, 8].includes(h)) {
-    ofs.unshift('US');
-    if (mi < 31) finUS = Math.min(fin, Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), h, 31, 0));
-  }
+  if (usHueco) { ofs.unshift('US'); finUS = finUSde(fin); }
   return { oficinas: ofs, fin, finUS };
 }
 
@@ -558,7 +564,7 @@ __appMA.http('magaya-archivo', {
       }
       if (body.accion === 'dia') {
         // Oficinas que copian también de día: {oficinas:["PE"]}; [] lo apaga.
-        const ofs = (Array.isArray(body.oficinas) ? body.oficinas : []).map(String).filter((o) => ['EC', 'PA', 'PE'].includes(o));
+        const ofs = (Array.isArray(body.oficinas) ? body.oficinas : []).map(String).filter((o) => ['US', 'EC', 'PA', 'PE'].includes(o));
         await __maPut('_estado/dia.json', Buffer.from(JSON.stringify({ oficinas: ofs, cambiado: new Date().toISOString() })), 'application/json');
         __maDiaCache = { t: Date.now(), ofs };
         return { jsonBody: { ok: true, oficinas: ofs } };
