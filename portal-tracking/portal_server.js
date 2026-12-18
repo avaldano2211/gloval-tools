@@ -132,8 +132,12 @@ var __gtCOLS = `w.wr_number, w.shipper, w.consignee, w.carrier, w.tracking_numbe
   CAST(w.weight AS FLOAT) AS weight, w.weight_unit, CAST(w.volume_cft AS FLOAT) AS volume_cft, w.destination, w.destination_port,
   CONVERT(NVARCHAR(10), COALESCE(w.entry_date, w.created_on), 23) AS fecha, CONVERT(NVARCHAR(30), w.created_at, 127) AS creado,
   CONVERT(NVARCHAR(10), w.out_date, 23) AS salida, w.has_attachments,
-  (SELECT COUNT(*) FROM dbo.magaya_wr_attachments a WHERE a.wr_number = w.wr_number AND a.storage_path IS NOT NULL) AS adjuntos,
-  (SELECT COUNT(*) FROM dbo.magaya_wr_attachments a WHERE a.wr_number = w.wr_number AND a.is_photo = 1 AND a.storage_path IS NOT NULL) AS fotos,
+  (SELECT MAX(x.n) FROM (SELECT COUNT(*) AS n FROM dbo.magaya_wr_attachments a WHERE a.wr_number = w.wr_number AND a.storage_path IS NOT NULL
+     UNION ALL SELECT COUNT(*) FROM dbo.wh_notices n2 CROSS APPLY OPENJSON(CASE WHEN ISJSON(n2.attachments) = 1 THEN n2.attachments END) WITH (kind NVARCHAR(20) '$.kind') j
+       WHERE n2.wr_number = w.wr_number AND ISNULL(j.kind, N'') NOT IN (N'INTERNO', N'WR_PDF')) x) AS adjuntos,
+  (SELECT MAX(x.n) FROM (SELECT COUNT(*) AS n FROM dbo.magaya_wr_attachments a WHERE a.wr_number = w.wr_number AND a.is_photo = 1 AND a.storage_path IS NOT NULL
+     UNION ALL SELECT COUNT(*) FROM dbo.wh_notices n2 CROSS APPLY OPENJSON(CASE WHEN ISJSON(n2.attachments) = 1 THEN n2.attachments END) WITH (kind NVARCHAR(20) '$.kind') j
+       WHERE n2.wr_number = w.wr_number AND j.kind = N'FOTO') x) AS fotos,
   (SELECT TOP (1) n.invoice_status FROM dbo.wh_notices n WHERE n.wr_number = w.wr_number ORDER BY n.created_at DESC) AS factura,
   (SELECT TOP (1) CONVERT(NVARCHAR(30), n.sent_at, 127) FROM dbo.wh_notices n WHERE n.wr_number = w.wr_number AND n.sent_at IS NOT NULL ORDER BY n.sent_at DESC) AS avisado`;
 async function __gtDatos(ses, b) {
@@ -178,6 +182,20 @@ async function __gtWr(ses, b) {
   const adj = await __gtQ(`SELECT CAST(id AS NVARCHAR(36)) AS id, filename, content_type, size_bytes, is_photo
      FROM dbo.magaya_wr_attachments WHERE wr_number = @wr AND storage_path IS NOT NULL ORDER BY is_photo DESC, created_at;`, { wr: wrn });
   const archivos = adj.filter((a) => !__gtInterno(a.filename)).map((a) => ({ nombre: a.filename, tipo: a.content_type, peso: a.size_bytes, foto: !!a.is_photo, url: __gtUrl(ses.email, "a", a.id) }));
+  // Segunda fuente: adjuntos que el aviso de WR ya bajó de Magaya (contenedor wh-notices).
+  const vistos = new Set(archivos.map((a) => String(a.nombre).toLowerCase()));
+  const nadj = await __gtQ(`SELECT TOP (60) j.name, j.path, j.size, j.kind FROM dbo.wh_notices n
+       CROSS APPLY OPENJSON(CASE WHEN ISJSON(n.attachments) = 1 THEN n.attachments END)
+       WITH (name NVARCHAR(400) '$.name', path NVARCHAR(600) '$.path', size BIGINT '$.size', kind NVARCHAR(20) '$.kind') j
+     WHERE n.wr_number = @wr;`, { wr: wrn });
+  for (const a of nadj) {
+    const ruta = String(a.path ?? "");
+    if (!a.name || !ruta.startsWith(wrn + "/") || a.kind === "INTERNO" || a.kind === "WR_PDF" || __gtInterno(a.name)) continue;
+    if (vistos.has(String(a.name).toLowerCase())) continue;
+    vistos.add(String(a.name).toLowerCase());
+    archivos.push({ nombre: a.name, tipo: null, peso: Number(a.size) || null, foto: a.kind === "FOTO", url: __gtUrl(ses.email, "n", ruta) });
+  }
+  archivos.sort((x, y) => Number(y.foto) - Number(x.foto));
   __gtLog(ses.email, al.client_id, "ver_wr", wrn);
   return { status: 200, body: { wr: h[0], items, archivos, pdf: __gtUrl(ses.email, "p", wrn) } };
 }
@@ -206,6 +224,15 @@ async function __gtArchivo(url) {
     const bytes = await getFile(ctx.env, "wr-attachments", r[0].storage_path);
     if (!bytes) return { status: 404, body: "No encontrado" };
     return { status: 200, bytes, tipo: r[0].content_type || "application/octet-stream", nombre: r[0].filename };
+  }
+  if (t === "n") {
+    const nombre = id.split("/").pop() || "archivo";
+    if (__gtInterno(nombre) || id.includes("..")) return { status: 404, body: "No encontrado" };
+    const bytes = await getFile(ctx.env, "wh-notices", id);
+    if (!bytes) return { status: 404, body: "No encontrado" };
+    const ext = nombre.toLowerCase().split(".").pop();
+    const tipos = { pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", gif: "image/gif", webp: "image/webp", heic: "image/heic", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", xls: "application/vnd.ms-excel", doc: "application/msword", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" };
+    return { status: 200, bytes, tipo: tipos[ext] || "application/octet-stream", nombre };
   }
   if (t === "p") {
     const r = await pdfReplica(id);
