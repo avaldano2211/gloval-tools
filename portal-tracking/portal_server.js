@@ -80,7 +80,13 @@ async function __gtAlcance(ses, clientePedido) {
     const filas = await __gtQ(`SELECT CAST(c.client_id AS NVARCHAR(36)) AS client_id, c.consignee_hint, cl.company_name
       FROM dbo.client_notify_contacts c LEFT JOIN dbo.clients cl ON cl.id = c.client_id
       WHERE c.client_id = TRY_CONVERT(uniqueidentifier, @c) AND c.consignee_hint IS NOT NULL;`, { c: clientePedido });
-    return { staff: true, client_id: clientePedido, hints: __gtLimpiarHints(filas), nombre: filas[0]?.company_name || filas[0]?.consignee_hint || null };
+    let hints = __gtLimpiarHints(filas), nombre = filas[0]?.company_name || filas[0]?.consignee_hint || null;
+    if (!filas.length) { // cliente sin contactos de aviso (p. ej. exportador de Embarques): su nombre sirve de pista
+      nombre = (await __gtQ("SELECT TOP (1) company_name FROM dbo.clients WHERE id = TRY_CONVERT(uniqueidentifier, @c);", { c: clientePedido }))[0]?.company_name ?? null;
+      const base = String(nombre ?? "").toUpperCase().replace(/[.,]/g, " ").replace(/\b(S ?A ?C?|CIA|LTDA|LLC|INC|CORP|SAS|EIRL|SRL|S DE R L)\b/g, " ").replace(/\s+/g, " ").trim();
+      hints = base.length >= 4 ? [base] : [];
+    }
+    return { staff: true, client_id: clientePedido, hints, nombre };
   }
   const filas = await __gtContactosCliente(ses.email);
   const ids = [...new Set(filas.map((f) => f.client_id).filter(Boolean))];
@@ -147,7 +153,12 @@ async function __gtDatos(ses, b) {
     clientes = await __gtQ(`SELECT TOP (600) CAST(c.client_id AS NVARCHAR(36)) AS id,
         COALESCE(MAX(cl.company_name), MAX(c.consignee_hint)) AS nombre
       FROM dbo.client_notify_contacts c LEFT JOIN dbo.clients cl ON cl.id = c.client_id
-      WHERE c.client_id IS NOT NULL AND c.role = N'TO' GROUP BY c.client_id ORDER BY 2;`);
+      WHERE c.client_id IS NOT NULL AND c.role = N'TO' GROUP BY c.client_id
+      UNION
+      SELECT CAST(cl.id AS NVARCHAR(36)), cl.company_name FROM dbo.clients cl
+      WHERE cl.company_name IS NOT NULL AND EXISTS (SELECT 1 FROM dbo.emb_houses h WHERE h.client_id = cl.id AND h.estado = N'ACTIVA'
+        AND h.created_at >= DATEADD(YEAR, -2, SYSDATETIMEOFFSET()))
+      ORDER BY 2;`);
   }
   let wrs = [];
   if (al.hints.length) {
