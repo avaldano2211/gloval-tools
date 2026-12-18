@@ -150,3 +150,7 @@
 ## carga23 (18-dic)
 - rehacer (carga22) no limpiaba las claves parte|guid|* (RC1, AJ1, partes de asiento): comoAsiento reutilizaba los Id de asientos ya borrados y el RC nuevo no se creaba (F001-19544 y F001-19546 quedaron con su CxC en 1211). Ahora borra esos asientos y limpia las claves.
 - Zip: api_qbo_peru_carga23_18dic.zip (= carga22 vivo + este cambio). Reversa: api_qbo_peru_carga22_18dic.zip.
+
+## carga24 (18-dic)
+- Centavos de TC: QBO manda a su cuenta FX de sistema ("ganancias o pérdidas de cambio") centavos de redondeo; en Magaya están en la CxP. Acción centavos_fx_ver {desde,hasta} (solo muestra) y config.centavosFx={desde,hasta}: el timer (paso 1d) hace por documento un asiento "CX" (solo soles) de la cuenta FX a la CxP del documento (cabecera o la CxP de mayor importe). Se guarda en estado .cx y rehacer lo borra.
+- Zip: api_qbo_peru_carga24_18dic.zip (= carga23 vivo + esto). Reversa: api_qbo_peru_carga23_18dic.zip. Para deshacer los CX: borrar los asientos con DocNumber *-CX*.
