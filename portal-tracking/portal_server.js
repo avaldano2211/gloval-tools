@@ -140,10 +140,10 @@ var __gtCOLS = `w.wr_number, w.shipper, w.consignee, w.carrier, w.tracking_numbe
   CAST(w.weight AS FLOAT) AS weight, w.weight_unit, CAST(w.volume_cft AS FLOAT) AS volume_cft, w.destination, w.destination_port,
   CONVERT(NVARCHAR(10), COALESCE(w.entry_date, w.created_on), 23) AS fecha, CONVERT(NVARCHAR(30), w.created_at, 127) AS creado,
   CONVERT(NVARCHAR(10), w.out_date, 23) AS salida, w.has_attachments,
-  (SELECT MAX(x.n) FROM (SELECT COUNT(*) AS n FROM dbo.magaya_wr_attachments a WHERE a.wr_number = w.wr_number AND a.storage_path IS NOT NULL
+  (SELECT MAX(x.n) FROM (SELECT COUNT(*) AS n FROM dbo.magaya_wr_attachments a WHERE a.wr_id = w.id AND a.storage_path IS NOT NULL
      UNION ALL SELECT COUNT(*) FROM dbo.wh_notices n2 CROSS APPLY OPENJSON(CASE WHEN ISJSON(n2.attachments) = 1 THEN n2.attachments END) WITH (kind NVARCHAR(20) '$.kind') j
        WHERE n2.wr_number = w.wr_number AND ISNULL(j.kind, N'') NOT IN (N'INTERNO', N'WR_PDF')) x) AS adjuntos,
-  (SELECT MAX(x.n) FROM (SELECT COUNT(*) AS n FROM dbo.magaya_wr_attachments a WHERE a.wr_number = w.wr_number AND a.is_photo = 1 AND a.storage_path IS NOT NULL
+  (SELECT MAX(x.n) FROM (SELECT COUNT(*) AS n FROM dbo.magaya_wr_attachments a WHERE a.wr_id = w.id AND a.is_photo = 1 AND a.storage_path IS NOT NULL
      UNION ALL SELECT COUNT(*) FROM dbo.wh_notices n2 CROSS APPLY OPENJSON(CASE WHEN ISJSON(n2.attachments) = 1 THEN n2.attachments END) WITH (kind NVARCHAR(20) '$.kind') j
        WHERE n2.wr_number = w.wr_number AND j.kind = N'FOTO') x) AS fotos,
   (SELECT TOP (1) n.invoice_status FROM dbo.wh_notices n WHERE n.wr_number = w.wr_number ORDER BY n.created_at DESC) AS factura,
@@ -164,9 +164,15 @@ async function __gtDatos(ses, b) {
   }
   let wrs = [];
   if (al.hints.length) {
-    wrs = await __gtQ(`SELECT TOP (${al.todos ? 1000 : 300}) ${__gtCOLS} FROM dbo.magaya_warehouse_receipts w
-      WHERE ${__gtFILTRO} AND (COALESCE(w.entry_date, w.created_on) >= DATEADD(DAY, -${__gtDIAS}, CAST(SYSDATETIMEOFFSET() AS DATE)) OR w.status = N'OnHand')
-      ORDER BY COALESCE(w.entry_date, w.created_on) DESC, w.wr_number DESC;`, { hints: JSON.stringify(al.hints) });
+    // Primero elige los recibos (TOP) y recién después calcula adjuntos/fotos/aviso solo para esos.
+    // "Todos los clientes" no filtra por consignee (antes LIKE '%%' + subconsultas por fila colgaba la consulta).
+    const filtro = al.todos ? "1 = 1" : __gtFILTRO;
+    wrs = await __gtQ(`WITH b AS (SELECT TOP (${al.todos ? 500 : 300}) w.wr_number FROM dbo.magaya_warehouse_receipts w
+        WHERE ${filtro} AND (COALESCE(w.entry_date, w.created_on) >= DATEADD(DAY, -${__gtDIAS}, CAST(SYSDATETIMEOFFSET() AS DATE)) OR w.status = N'OnHand')
+        ORDER BY COALESCE(w.entry_date, w.created_on) DESC, w.wr_number DESC)
+      SELECT ${__gtCOLS} FROM b JOIN dbo.magaya_warehouse_receipts w ON w.wr_number = b.wr_number
+      ORDER BY COALESCE(w.entry_date, w.created_on) DESC, w.wr_number DESC
+      OPTION (RECOMPILE);`, { hints: JSON.stringify(al.hints) });
   }
   const vig = await __gtQ(`SELECT TOP (50) id, tracking, wr_number, CONVERT(NVARCHAR(30), creado, 127) AS creado, CONVERT(NVARCHAR(30), avisado_at, 127) AS avisado_at
      FROM dbo.portal_vigilar WHERE email = @e AND borrado = 0 AND (client_id = TRY_CONVERT(uniqueidentifier, @c) OR (@c IS NULL AND client_id IS NULL)) ORDER BY id DESC;`, { e: ses.email, c: al.client_id });
@@ -199,7 +205,7 @@ async function __gtWr(ses, b) {
       CAST(vol_cft AS FLOAT) AS vol_cft, supplier_invoice_number AS factura, supplier_po_number AS po
      FROM dbo.magaya_wr_items WHERE wr_number = @wr ORDER BY id;`, { wr: wrn });
   const adj = await __gtQ(`SELECT CAST(id AS NVARCHAR(36)) AS id, filename, content_type, size_bytes, is_photo
-     FROM dbo.magaya_wr_attachments WHERE wr_number = @wr AND storage_path IS NOT NULL ORDER BY is_photo DESC, created_at;`, { wr: wrn });
+     FROM dbo.magaya_wr_attachments WHERE wr_id IN (SELECT r.id FROM dbo.magaya_warehouse_receipts r WHERE r.wr_number = @wr) AND storage_path IS NOT NULL ORDER BY is_photo DESC, created_at;`, { wr: wrn });
   const archivos = adj.filter((a) => !__gtInterno(a.filename)).map((a) => ({ nombre: a.filename, tipo: a.content_type, peso: a.size_bytes, foto: !!a.is_photo, url: __gtUrl(ses.email, "a", a.id) }));
   // Segunda fuente: adjuntos que el aviso de WR ya bajó de Magaya (contenedor wh-notices).
   const vistos = new Set(archivos.map((a) => String(a.nombre).toLowerCase()));
