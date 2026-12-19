@@ -414,7 +414,7 @@ async function __qeCorrer({ desde, hasta, limiteMs, avanzarCursor = false, log =
           if (!['Invoice', 'Bill'].includes(raiz(r))) { anota(r, await L.procesar(r)); i++; continue; }
           let j = i; while (j < orden.length && ['Invoice', 'Bill'].includes(raiz(orden[j])) && j - i < 40) j++;
           const grupo = orden.slice(i, j); let pos = 0;
-          await Promise.all(Array.from({ length: QE_PARALELO }, async () => { while (pos < grupo.length) { const g = grupo[pos++]; anota(g, await L.procesar(g)); } }));
+          await Promise.all(Array.from({ length: Math.min(8, Math.max(1, Number(cfg.paralelo) || QE_PARALELO)) }, async () => { while (pos < grupo.length) { const g = grupo[pos++]; anota(g, await L.procesar(g)); } }));
           i = j;
         }
         await estado.flush();
@@ -843,7 +843,7 @@ __appQE.http('qbo-ecuador', {
       const fecha = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
       if (body.accion === 'config') {
         const cfg = { ...__QE_CONFIG_DEF, ...(await __qeLeerJson('config.json', {})) };
-        for (const c of ['activo', 'cursor', 'hasta', 'ventanaDias', 'minutos', 'pendientes', 'rehacer', 'edicionesDias', 'centavosFx']) if (c in body) cfg[c] = body[c];
+        for (const c of ['activo', 'cursor', 'hasta', 'ventanaDias', 'minutos', 'pendientes', 'rehacer', 'edicionesDias', 'centavosFx', 'paralelo']) if (c in body) cfg[c] = body[c];
         await __qeEscribirJson('config.json', cfg);
         return { jsonBody: { ok: true, config: { ...cfg, pendientes: (cfg.pendientes || []).length } } };
       }

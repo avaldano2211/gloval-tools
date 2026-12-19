@@ -215,3 +215,12 @@ ld = rep(ld, "SalesItemLineDetail: { ItemRef: { value: itemId }, Qty: 1, UnitPri
 ld = rep(ld, "const Line = [];\n    for (let i = 0; i < ls.length; i++) {\n      const l = ls[i];\n      const itemId",
          "const Line = [];\n    const QE_TAXCODE = process.env.QBO_EC_TAXCODE || '10';\n    for (let i = 0; i < ls.length; i++) {\n      const l = ls[i];\n      const itemId")
 open(f'{DST}/qe_loader.mjs', 'w').write(ld)
+
+# carga3: paralelo configurable (config.paralelo, 1-8; defecto QE_PARALELO)
+az = open(f'{DST}/qe_azure.mjs').read()
+az = rep(az, "await Promise.all(Array.from({ length: QE_PARALELO }, async",
+         "await Promise.all(Array.from({ length: Math.min(8, Math.max(1, Number(cfg.paralelo) || QE_PARALELO)) }, async")
+open(f'{DST}/qe_azure.mjs', 'w').write(az)
+az = open(f'{DST}/qe_azure.mjs').read()
+az = rep(az, "'edicionesDias', 'centavosFx']) if (c in body) cfg[c] = body[c];", "'edicionesDias', 'centavosFx', 'paralelo']) if (c in body) cfg[c] = body[c];")
+open(f'{DST}/qe_azure.mjs', 'w').write(az)

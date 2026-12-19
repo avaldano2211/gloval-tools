@@ -19,3 +19,7 @@ Hilo "Migrar contabilidad de Perú de Magaya a QuickBooks" (pedido de Andrés 19
 ## carga2 (19-dic ~01:05Z)
 - QBO Ecuador tiene impuesto a las ventas activo: facturas/NC fallaban ("tasa impositiva a las ventas", 6000). Cada línea de venta lleva TaxCodeRef "No VAT" (Id 10, 0%; env QBO_EC_TAXCODE). El IVA/retenciones siguen como líneas propias.
 - Base: deploy/api_portal_tracking_18dic/api_portal_tracking15_19dic.zip. Reversa: ese zip.
+
+## carga3 (19-dic ~01:50Z)
+- config.paralelo (1-8, defecto 3): facturas/bills simultáneos. Acción config {paralelo}.
+- Base: api_qbo_ecuador_carga2_19dic.zip. Reversa: ese zip.
