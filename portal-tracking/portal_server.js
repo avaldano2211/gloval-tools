@@ -186,8 +186,12 @@ async function __gtExtras(wrs) {
 }
 // Notas del WR = "IMPORTANTE" (Andrés 18-dic): se muestran tal cual, salvo líneas con credenciales.
 var __gtRX_CRED = /CLAVE|PASSWORD|CONTRASE|USUARIO|\bPIN\b|\bUSER\b|LOGIN/i;
+// REGLA Andrés 19-dic: al cliente NUNCA el texto del perfil (directorio interno de Gloval, tarifas, credenciales);
+// solo lo que bodega escribe en Notas del recibo. Mismo filtro que el PDF y el aviso (notasPdfCliente, WR-NOTAS-11DIC) + tarifas.
+var __gtRX_PERFIL = /@gloval|glovalecuador|glovalusa|glovalgroup|glovalperu|glovalpanama|\bext\.?\s*\d{3,}|.rea comercial|.rea administrativa|.rea contable|.rea operativ|customer service|password|passw|contrase|\bclave\b|\bpwd\b|magaya|login|usuario|credencial|nuestro equipo|@|\$|tarifa|categor[ií]a|loading del|mano de obra|d[ií]as de almacenaje|almacenaje libre|\b(tel|telf|cel|whatsapp|movil|m[oó]vil)\b|^\s*\d+\s*[.)-]\s*[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+ [A-ZÁÉÍÓÚÑ]/i;
 function __gtNotas(t) {
-  return String(t ?? "").replace(/\r/g, "").split(/\n+/).map(x => x.trim()).filter(x => x && !__gtRX_CRED.test(x)).join("\n").slice(0, 1200);
+  return String(t ?? "").replace(/&#x0*[dDaA];/g, "\n").replace(/&#x0*9;/g, " ").replace(/&#x2013;/g, "-").replace(/&#x[0-9a-fA-F]+;/g, "").replace(/\r/g, "")
+    .split(/\n+/).map((x) => x.replace(/\s+/g, " ").trim()).filter((x) => x && !__gtRX_CRED.test(x) && !__gtRX_PERFIL.test(x)).join("\n").slice(0, 1200);
 }
 async function __gtExtrasCargar(faltan, ahora) {
   for (const k of faltan) __gtXC.set(k, { t: ahora, x: null });
