@@ -322,7 +322,9 @@ function __maOficinasAhora(d = new Date(), dia = []) {
   const finde = [0, 6].includes(d.getUTCDay());
   const usHueco = (mi < 31 || mi >= 56) && ![5, 6, 7, 8].includes(h);
   const finUSde = (fin) => (mi < 31 ? Math.min(fin, Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), h, 31, 0)) : fin);
-  if (!finde && !(h >= 23 || h <= 12)) {
+  // 18-dic (Andrés): el lunes se para a las 7:00 a.m. NY (12:00 UTC).
+  const lunes7 = d.getUTCDay() === 1 && h === 12;
+  if (lunes7 || (!finde && !(h >= 23 || h <= 12))) {
     // De día USA solo si está en dia.json, y con el mismo hueco de QBO.
     const fin = d.getTime() + 9 * 60000;
     const ofsD = dia.filter((o) => o !== 'US' || usHueco);
