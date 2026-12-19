@@ -158,3 +158,5 @@
 ## carga25 (18-dic)
 - El timer ya no sale temprano (cursor > hasta) si hay config.centavosFx o config.rehacer pendientes: los procesa cada 10 min en vez de una vez por hora.
 - Zip: api_qbo_peru_carga25_18dic.zip (= carga24 vivo + esto). Reversa: api_qbo_peru_carga24_18dic.zip.
+
+## 19-dic: fuente qp_azure.mjs con route 'api/qbo-peru' (igual al vivo desde portal v12). Ecuador sigue en deploy/api_qbo_ecuador_19dic/.

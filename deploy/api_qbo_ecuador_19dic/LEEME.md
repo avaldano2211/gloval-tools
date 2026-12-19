@@ -1,0 +1,17 @@
+# QBO Ecuador: carga de la contabilidad de Magaya EC (19-dic-2026)
+
+Hilo "Migrar contabilidad de Perú de Magaya a QuickBooks" (pedido de Andrés 19-dic: Ecuador completo desde el inicio, cuadre al centavo).
+
+## carga1 (19-dic) — api_qbo_ecuador_carga1_19dic.zip
+- Base: deploy/api_portal_tracking_18dic/api_portal_tracking12_19dic.zip (vivo 7e80b34) + bloque nuevo "QBO-ECUADOR núcleo ... fin QBO-ECUADOR"
+  insertado después de "fin QBO-PERU". El bloque de Perú no cambia.
+- Código: carga1/ (gen_ec.py genera qe_*.mjs desde el cargador de Perú qp_*.mjs: nombres __qe/QE_, moneda base USD,
+  realm 9341458596113935, Key Vault qbo-ec-*, blob qbo-ecuador, company EC, marca MAGAYA-EC, ruta api/qbo-ecuador,
+  timer qbo-ecuador--cada-10-min a :07/:17/...). Prueba en seco: `node te3.mjs <jsonl>` (1-dic: 0 errores, 67 cuentas, 0 diferencias).
+- Ecuador: impuestos y retenciones por componente del grupo (IVA a 2010103009, retenciones a 1010302xxx / 2010103xxx);
+  CxC de sistema QBO = Id 82 (Magaya 1010201001; si perdió el número se le devuelve al reactivarla).
+- Importación: lee la copia blob magaya-archivo EC/<TIPO>/<año>/<s>_<e>/pNNNN.xml.gz (IN, BI, PM, CK, DP, JE desde 2012),
+  achica el XML (~16%, documento interpretado idéntico) y lo sube a dbo.qb_hist_magaya_raw (company EC, range_day = CreatedOn)
+  con qb_hist_magaya_raw_upsert. Se detiene si la base pasa 85% de su tamaño máximo. Avance qbo-ecuador/importar.json.
+- Acciones POST /api/qbo-ecuador: las mismas de Perú + importar {segundos, soloVer} + conteo.
+- Reversa: publicar api_portal_tracking12_19dic.zip (el bloque EC no toca nada más). Pausar: config activo=false.
