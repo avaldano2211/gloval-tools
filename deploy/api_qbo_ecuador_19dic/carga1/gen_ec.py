@@ -73,7 +73,7 @@ az = az.replace("'gloval-one-api-qbo-peru'", "'gloval-one-api-qbo-ecuador'")
 az = rep(az, "company = 'PE'", "company = 'EC'", 'all')
 az = rep(az, "'qbo-peru-cargador'", "'qbo-ecuador-cargador'")
 az = rep(az, "if (t && d.cur !== 'PEN') out.push(['N:exchange gains and losses', -t]);", "if (t && d.cur !== 'USD') out.push([QE_DIFCAMBIO, -t]);")
-az = rep(az, "Cuenta técnica de la carga Magaya Perú", "Cuenta técnica de la carga Magaya Ecuador")
+az = rep(az, "Cuenta técnica de la carga Magaya Perú: lleva el tipo de cambio exacto de Magaya. Saldo siempre 0.", "Cuenta técnica carga Magaya Ecuador. Saldo siempre 0.")
 az = rep(az, "cur: 'PEN', Name: a.Name, Active: true", "cur: 'USD', Name: a.Name, Active: true")
 az = rep(az, "for (const cur of ['USD', 'PEN']) {", "for (const cur of ['USD']) {")
 az = rep(az, "curCuenta = () => 'PEN'", "curCuenta = () => 'USD'", 'all')
@@ -206,3 +206,12 @@ ld = open(f'{DST}/qe_loader.mjs').read()
 ld = rep(ld, "l.taxAcct?.num || null, l.entity?.guid || null]);", "l.taxAcct?.num || null, l.entity?.guid || null, l.taxes ? l.taxes.map((x) => [x.acct?.num || x.acct?.name || null, x.h, x.f]) : null]);")
 open(f'{DST}/qe_loader.mjs', 'w').write(ld)
 print('impuestos EC ok')
+
+# QBO Ecuador tiene impuesto a las ventas activo: cada línea de venta exige TaxCodeRef.
+# Se usa "No VAT" (Id 10, 0%, fuera de alcance): el IVA/retenciones ya van como líneas propias a su cuenta Magaya.
+ld = open(f'{DST}/qe_loader.mjs').read()
+ld = rep(ld, "SalesItemLineDetail: { ItemRef: { value: itemId }, Qty: 1, UnitPrice: __qe_m(p) } });",
+         "SalesItemLineDetail: { ItemRef: { value: itemId }, Qty: 1, UnitPrice: __qe_m(p), TaxCodeRef: { value: QE_TAXCODE } } });")
+ld = rep(ld, "const Line = [];\n    for (let i = 0; i < ls.length; i++) {\n      const l = ls[i];\n      const itemId",
+         "const Line = [];\n    const QE_TAXCODE = process.env.QBO_EC_TAXCODE || '10';\n    for (let i = 0; i < ls.length; i++) {\n      const l = ls[i];\n      const itemId")
+open(f'{DST}/qe_loader.mjs', 'w').write(ld)

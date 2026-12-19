@@ -336,13 +336,14 @@ export class QeCargador {
     }
     const { R, partes } = pl0;
     const Line = [];
+    const QE_TAXCODE = process.env.QBO_EC_TAXCODE || '10';
     for (let i = 0; i < ls.length; i++) {
       const l = ls[i];
       const itemId = await this.item(l.code, l.num, l.itemDesc || l.desc);
       for (const p of partes[i]) {
         if (!p) continue;
         Line.push({ DetailType: 'SalesItemLineDetail', Amount: __qe_m(p), Description: __qe_limpio(l.desc, 4000) || undefined,
-          SalesItemLineDetail: { ItemRef: { value: itemId }, Qty: 1, UnitPrice: __qe_m(p) } });
+          SalesItemLineDetail: { ItemRef: { value: itemId }, Qty: 1, UnitPrice: __qe_m(p), TaxCodeRef: { value: QE_TAXCODE } } });
       }
     }
     if (!Line.length) { await this.guardar(d, 'Vacio', null, { R: null }); return 'vacio'; } // documento en 0: no mueve saldos

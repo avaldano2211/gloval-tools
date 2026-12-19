@@ -201,7 +201,7 @@ async function __qeCorrer({ desde, hasta, limiteMs, avanzarCursor = false, log =
     await L.cargarCatalogos();
     if (!L.cuentas.has(QE_PUENTE_NUM)) {
       const a = await qbo.create('Account', { Name: 'PUENTE TC MAGAYA (no usar)', AcctNum: QE_PUENTE_NUM, AccountType: 'Other Current Asset', AccountSubType: 'OtherCurrentAssets',
-        Description: 'Cuenta técnica de la carga Magaya Ecuador: lleva el tipo de cambio exacto de Magaya. Saldo siempre 0.' }, null);
+        Description: 'Cuenta técnica carga Magaya Ecuador. Saldo siempre 0.' }, null);
       L.cuentas.set(QE_PUENTE_NUM, { Id: a.Id, type: a.AccountType, cur: 'USD', Name: a.Name, Active: true, SyncToken: a.SyncToken });
     }
     const t0 = Date.now();
