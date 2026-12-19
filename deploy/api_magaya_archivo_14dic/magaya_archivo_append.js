@@ -358,7 +358,7 @@ if (process.env.FN_TIMERS_OFF !== '1' && !__maPausados.includes('magaya-archivo-
 }
 
 __appMA.http('magaya-archivo', {
-  methods: ['GET', 'POST'], authLevel: 'anonymous', route: 'magaya-archivo',
+  methods: ['GET', 'POST'], authLevel: 'anonymous', route: 'api/magaya-archivo', // 19-dic: host.json routePrefix "" (portal tracking v12)
   handler: async (req) => {
     const k = process.env.FN_SYSTEM_KEY;
     if (!k || req.headers.get('x-gloval-system-key') !== k) return { status: 401, jsonBody: { error: 'No autorizado' } };
