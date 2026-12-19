@@ -23,3 +23,8 @@ Hilo "Migrar contabilidad de Perú de Magaya a QuickBooks" (pedido de Andrés 19
 ## carga3 (19-dic ~01:50Z)
 - config.paralelo (1-8, defecto 3): facturas/bills simultáneos. Acción config {paralelo}.
 - Base: api_qbo_ecuador_carga2_19dic.zip. Reversa: ese zip.
+
+## carga4 (19-dic ~02:35Z)
+- Nombres de cuenta Magaya sin número con entidades XML (&#x00e9;) se decodifican antes de buscar (ej. "Ingreso por Flete Aéreo", creada en QBO EC Id 424).
+- Factura con número repetido en Magaya (QBO 6140): reintenta con DocNumber + "-" + 4 primeros del GUID.
+- Base/reversa: api_qbo_ecuador_carga3_19dic.zip.

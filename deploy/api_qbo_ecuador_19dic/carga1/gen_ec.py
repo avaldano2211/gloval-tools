@@ -224,3 +224,12 @@ open(f'{DST}/qe_azure.mjs', 'w').write(az)
 az = open(f'{DST}/qe_azure.mjs').read()
 az = rep(az, "'edicionesDias', 'centavosFx']) if (c in body) cfg[c] = body[c];", "'edicionesDias', 'centavosFx', 'paralelo']) if (c in body) cfg[c] = body[c];")
 open(f'{DST}/qe_azure.mjs', 'w').write(az)
+
+# carga4: (a) nombres de cuenta Magaya con entidades XML (&#x00e9;) -> decodificar antes de buscar
+ld = open(f'{DST}/qe_loader.mjs').read()
+ld = rep(ld, "return acct.name ? 'N:' + String(acct.name).trim().toLowerCase() : null; }",
+         "return acct.name ? 'N:' + String(acct.name).replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&amp;/g, '&').trim().toLowerCase() : null; }")
+# (b) número de documento repetido en Magaya (QBO 6140): se reintenta con sufijo del GUID
+ld = rep(ld, "    return this.qbo.create(tipo, p, __qe_reqId('doc', __qe_v(d)));\n  }",
+         "    try { return await this.qbo.create(tipo, p, __qe_reqId('doc', __qe_v(d))); }\n    catch (e) {\n      if (!p.DocNumber || !/6140|n\\u00famero de documento duplicado|Duplicate Document Number/i.test(String(e.message))) throw e;\n      const p2 = { ...p, DocNumber: String(p.DocNumber).slice(0, 16) + '-' + String(d.guid).slice(0, 4) };\n      return this.qbo.create(tipo, p2, __qe_reqId('doc', __qe_v(d), 'dup'));\n    }\n  }")
+open(f'{DST}/qe_loader.mjs', 'w').write(ld)

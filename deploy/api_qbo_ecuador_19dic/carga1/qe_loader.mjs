@@ -81,7 +81,7 @@ export class QeCargador {
     }
   }
   // clave de cuenta: número Magaya; si la cuenta Magaya no tiene número (de sistema), su nombre
-  ck(acct) { if (!acct) return null; if (acct.num) return String(acct.num); return acct.name ? 'N:' + String(acct.name).trim().toLowerCase() : null; }
+  ck(acct) { if (!acct) return null; if (acct.num) return String(acct.num); return acct.name ? 'N:' + String(acct.name).replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&amp;/g, '&').trim().toLowerCase() : null; }
   cuenta(num) {
     const a = num && this.cuentas.get(String(num));
     if (!a) throw new QeError('cuenta_no_existe', `cuenta Magaya ${num} no está en QBO Ecuador (columna Número)`);
@@ -241,7 +241,12 @@ export class QeCargador {
       const q = await this.qbo.query(`select Id, SyncToken from ${tipo} where Id = '${d.upd.id}'`);
       if (q[0]) { d.upd.usado = true; return this.qbo.create(tipo, { ...p, Id: q[0].Id, SyncToken: q[0].SyncToken, sparse: false }, null); }
     }
-    return this.qbo.create(tipo, p, __qe_reqId('doc', __qe_v(d)));
+    try { return await this.qbo.create(tipo, p, __qe_reqId('doc', __qe_v(d))); }
+    catch (e) {
+      if (!p.DocNumber || !/6140|n\u00famero de documento duplicado|Duplicate Document Number/i.test(String(e.message))) throw e;
+      const p2 = { ...p, DocNumber: String(p.DocNumber).slice(0, 16) + '-' + String(d.guid).slice(0, 4) };
+      return this.qbo.create(tipo, p2, __qe_reqId('doc', __qe_v(d), 'dup'));
+    }
   }
   async borrarQbo(tipo, id) {
     const q = await this.qbo.query(`select Id, SyncToken from ${tipo} where Id = '${id}'`);
