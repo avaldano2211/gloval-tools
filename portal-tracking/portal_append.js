@@ -146,7 +146,7 @@ var __gtCOLS = `w.wr_number, w.shipper, w.consignee, w.carrier, w.tracking_numbe
   (SELECT MAX(x.n) FROM (SELECT COUNT(*) AS n FROM dbo.magaya_wr_attachments a WHERE a.wr_id = w.id AND a.is_photo = 1 AND a.storage_path IS NOT NULL
      UNION ALL SELECT COUNT(*) FROM dbo.wh_notices n2 CROSS APPLY OPENJSON(CASE WHEN ISJSON(n2.attachments) = 1 THEN n2.attachments END) WITH (kind NVARCHAR(20) '$.kind') j
        WHERE n2.wr_number = w.wr_number AND j.kind = N'FOTO') x) AS fotos,
-  LEFT(w.notes, 1200) AS notas,
+  LEFT(w.notes, 4000) AS notas,
   (SELECT TOP (1) n.invoice_status FROM dbo.wh_notices n WHERE n.wr_number = w.wr_number ORDER BY n.created_at DESC) AS factura,
   (SELECT TOP (1) LEFT(n.tracking, 300) FROM dbo.wh_notices n WHERE n.wr_number = w.wr_number AND NULLIF(LTRIM(n.tracking), N'') IS NOT NULL AND n.tracking NOT LIKE N'88EE-%' ORDER BY n.created_at DESC) AS trk_aviso,
   (SELECT TOP (1) CONVERT(NVARCHAR(30), n.sent_at, 127) FROM dbo.wh_notices n WHERE n.wr_number = w.wr_number AND n.sent_at IS NOT NULL ORDER BY n.sent_at DESC) AS avisado`;
@@ -178,6 +178,9 @@ function __gtTrkItems(notas) {
 var __gtXC = new Map(); // caché 15 min por WR: la consulta de notas no se repite en cada refresco del portal
 async function __gtExtras(wrs) {
   for (const w of wrs) w.notas = __gtNotas(w.notas);
+  { // el mismo texto en 3+ recibos de la lista = texto fijo del perfil, no nota del recibo
+    const c = new Map(); for (const w of wrs) if (w.notas) c.set(w.notas, (c.get(w.notas) || 0) + 1);
+    for (const w of wrs) if (w.notas && c.get(w.notas) >= 3) w.notas = ""; }
   if (!wrs.length) return;
   const ahora = Date.now(), faltan = [...new Set(wrs.map((w) => w.wr_number).filter((k) => !(__gtXC.get(k)?.t > ahora - 9e5)))];
   if (faltan.length) await __gtExtrasCargar(faltan, ahora);
@@ -190,6 +193,9 @@ var __gtRX_CRED = /CLAVE|PASSWORD|CONTRASE|USUARIO|\bPIN\b|\bUSER\b|LOGIN/i;
 // solo lo que bodega escribe en Notas del recibo. Mismo filtro que el PDF y el aviso (notasPdfCliente, WR-NOTAS-11DIC) + tarifas.
 var __gtRX_PERFIL = /@gloval|glovalecuador|glovalusa|glovalgroup|glovalperu|glovalpanama|\bext\.?\s*\d{3,}|.rea comercial|.rea administrativa|.rea contable|.rea operativ|customer service|password|passw|contrase|\bclave\b|\bpwd\b|magaya|login|usuario|credencial|nuestro equipo|@|\$|tarifa|categor[ií]a|loading del|mano de obra|d[ií]as de almacenaje|almacenaje libre|\b(tel|telf|cel|whatsapp|movil|m[oó]vil)\b|^\s*\d+\s*[.)-]\s*[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+ [A-ZÁÉÍÓÚÑ]/i;
 function __gtNotas(t) {
+  // Si la nota trae CUALQUIER rastro de perfil (directorio, tarifas, credenciales), no es la nota del recibo: no se muestra nada.
+  const crudo = String(t ?? "").replace(/&#x0*[dDaA];/g, "\n").replace(/&#x[0-9a-fA-F]+;/g, " ").replace(/\s+/g, " ");
+  if (__gtRX_CRED.test(crudo) || /@gloval|glovalecuador|\bext\.?\s*\d{3,}|.rea comercial|.rea administrativa|.rea contable|.rea operativ|customer service|nuestro equi|magaya|credencial|loading del|tarifa|mano de obra/i.test(crudo)) return "";
   return String(t ?? "").replace(/&#x0*[dDaA];/g, "\n").replace(/&#x0*9;/g, " ").replace(/&#x2013;/g, "-").replace(/&#x[0-9a-fA-F]+;/g, "").replace(/\r/g, "")
     .split(/\n+/).map((x) => x.replace(/\s+/g, " ").trim()).filter((x) => x && !__gtRX_CRED.test(x) && !__gtRX_PERFIL.test(x)).join("\n").slice(0, 1200);
 }
@@ -510,7 +516,7 @@ app.timer("portal-notas-fix", {
         WHILE @k > 0 BEGIN
           UPDATE TOP (3000) w SET notes = NULL FROM dbo.magaya_warehouse_receipts w
            WHERE w.notes IS NOT NULL AND (w.notes LIKE N'%glovalecuador%' OR w.notes LIKE N'%@gloval%' OR w.notes LIKE N'%rea Comercial%' OR w.notes LIKE N'%rea Contable%'
-              OR w.notes LIKE N'%Customer Service%' OR w.notes LIKE N'%MAGAYA PAYMENT%' OR w.notes LIKE N'%Loading del%' OR w.notes LIKE N'%Tarifa MIN%'
+              OR w.notes LIKE N'%Customer Service%' OR w.notes LIKE N'%MAGAYA PAYMENT%' OR w.notes LIKE N'%nuestro equipo%' OR w.notes LIKE N'%Loading del%' OR w.notes LIKE N'%Tarifa MIN%'
               OR HASHBYTES('SHA2_256', LEFT(w.notes, 4000)) IN (SELECT h FROM #rep));
           SET @k = @@ROWCOUNT; SET @n += @k;
         END
