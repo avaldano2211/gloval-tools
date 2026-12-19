@@ -425,7 +425,7 @@ async function __gtArchivo(url) {
 }
 
 app.http("portal-pagina", {
-  route: "portal/{*ruta}",
+  route: "api/portal/{*ruta}",
   methods: ["GET"],
   authLevel: "anonymous",
   handler: async (req2, context) => {
@@ -448,8 +448,20 @@ app.http("portal-pagina", {
     }
   }
 });
+// Raíz del dominio (tracking.gloval1.com/) -> portal. Requiere routePrefix "" en host.json y "api/" en cada ruta.
+app.http("portal-raiz", {
+  route: "{*raiz}",
+  methods: ["GET", "HEAD"],
+  authLevel: "anonymous",
+  handler: async (req2) => {
+    const r = String(req2.params?.raiz ?? "").replace(/^\/+/, "");
+    if (r === "" || /^(portal|tracking|index\.html?)\/?$/i.test(r)) return { status: 302, headers: { Location: "/api/portal/", "Cache-Control": "no-store" } };
+    if (r === "favicon.ico") return { status: 302, headers: { Location: "/api/portal/logo.png" } };
+    return { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8" }, body: "No encontrado" };
+  }
+});
 app.http("portal-api", {
-  route: "portal-api/{accion}",
+  route: "api/portal-api/{accion}",
   methods: ["POST"],
   authLevel: "anonymous",
   handler: async (req2, context) => {
