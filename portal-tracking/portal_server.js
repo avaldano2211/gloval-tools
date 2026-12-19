@@ -560,11 +560,11 @@ app.timer("portal-prealertas--cada-10-min", {
 // Adjuntos de Magaya (facturas, packing list, fotos agregadas después del aviso) -> wr-attachments + magaya_wr_attachments.
 // Usa processWr del backfill (una sesión Magaya por corrida). Evita los minutos de QBO (:35-:55) y de la copia US nocturna (:00-:31, 23-03 y 10-12 UTC).
 app.timer("portal-adjuntos-magaya", {
-  schedule: "0 5,15,25,32,56 * * * *",
+  schedule: "0 32 * * * *",
   handler: async (_t, context) => {
     if (String(process.env.TIMERS_PAUSADOS || "").split(",").map((s) => s.trim()).includes("portal-adjuntos-magaya")) return;
     const ahora = new Date(), min = ahora.getUTCMinutes(), hora = ahora.getUTCHours();
-    if (min < 31 && (hora >= 23 || hora <= 3 || (hora >= 10 && hora <= 12))) return;
+    if (min < 31) return; // :00-:31 = copia Magaya USA; :35-:55 = QBO; solo :32
     const t0 = Date.now(), TOPE = 150e3;
     let ak = null, hechos = 0, archivos = 0, errores = 0;
     try {
