@@ -493,6 +493,34 @@ app.http("portal-api", {
   }
 });
 // Pre-alertas: cada 10 min busca trackings vigilados que ya llegaron a la bodega y avisa por correo.
+// Una sola vez (Andrés 19-dic "arréglalo ahora"): borrar de los WR ya copiados la nota que era del PERFIL de una entidad
+// (sync viejo tomaba la primera <Notes> del XML). La nota real vuelve cuando el WR se relee de Magaya (sync v14).
+// Perfil = texto con el directorio/tarifas de Gloval, o el mismo texto repetido en 5+ WR. Marca: portal_ingresos accion notas_fix.
+app.timer("portal-notas-fix", {
+  schedule: "30 */5 * * * *",
+  handler: async (_t, context) => {
+    try {
+      await __gtTablas();
+      const ya = await __gtQ("SELECT TOP (1) id FROM dbo.portal_ingresos WHERE accion = N'notas_fix' AND detalle LIKE N'FIN%';", {});
+      if (ya[0]) return;
+      const r = await __gtQ(`SET NOCOUNT ON;
+        DECLARE @n INT = 0, @k INT = 1;
+        IF OBJECT_ID('tempdb..#rep') IS NOT NULL DROP TABLE #rep;
+        SELECT h INTO #rep FROM (SELECT HASHBYTES('SHA2_256', LEFT(notes, 4000)) AS h FROM dbo.magaya_warehouse_receipts WHERE notes IS NOT NULL) x GROUP BY h HAVING COUNT(*) >= 5;
+        WHILE @k > 0 BEGIN
+          UPDATE TOP (3000) w SET notes = NULL FROM dbo.magaya_warehouse_receipts w
+           WHERE w.notes IS NOT NULL AND (w.notes LIKE N'%glovalecuador%' OR w.notes LIKE N'%@gloval%' OR w.notes LIKE N'%rea Comercial%' OR w.notes LIKE N'%rea Contable%'
+              OR w.notes LIKE N'%Customer Service%' OR w.notes LIKE N'%MAGAYA PAYMENT%' OR w.notes LIKE N'%Loading del%' OR w.notes LIKE N'%Tarifa MIN%'
+              OR HASHBYTES('SHA2_256', LEFT(w.notes, 4000)) IN (SELECT h FROM #rep));
+          SET @k = @@ROWCOUNT; SET @n += @k;
+        END
+        SELECT @n AS n;`, {});
+      const n = r[0]?.n ?? 0;
+      __gtLog("sistema", null, "notas_fix", "FIN " + n + " WR");
+      context.log("[portal-notas-fix] notas de perfil borradas:", n);
+    } catch (e) { context.error("[portal-notas-fix]", e instanceof Error ? e.message : String(e)); __gtLog("sistema", null, "notas_fix", "ERR " + String(e?.message ?? e).slice(0, 300)); }
+  }
+});
 app.timer("portal-prealertas--cada-10-min", {
   schedule: "15 4-59/10 * * * *",
   handler: async (_t, context) => {
