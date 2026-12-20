@@ -28,3 +28,9 @@ Hilo "Migrar contabilidad de Perú de Magaya a QuickBooks" (pedido de Andrés 19
 - Nombres de cuenta Magaya sin número con entidades XML (&#x00e9;) se decodifican antes de buscar (ej. "Ingreso por Flete Aéreo", creada en QBO EC Id 424).
 - Factura con número repetido en Magaya (QBO 6140): reintenta con DocNumber + "-" + 4 primeros del GUID.
 - Base/reversa: api_qbo_ecuador_carga3_19dic.zip.
+
+## carga5 (20-dic ~03Z) api_qbo_ecuador_carga5_20dic.zip
+Base = api_portal_tracking17_19dic.zip (vivo). Reversa = api_portal_tracking17_19dic.zip.
+Cambio: facturas/bills cuyo total Magaya difiere 1-2 centavos de cargos+IVA-retención (11 docs ene-2024, no_cuadra):
+la diferencia se suma a la línea de impuesto mayor (o línea mayor sin impuesto). CxC/CxP quedan iguales al total Magaya.
+Prueba en seco dia_2026-12-01: 0 diferencias, 67 cuentas, 584 docs.
