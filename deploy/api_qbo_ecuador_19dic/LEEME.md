@@ -40,3 +40,7 @@ Base = api_qbo_ecuador_carga5_20dic.zip (vivo). Reversa = carga5.
 Cambio: barrido (docs con fecha < cursor que no están en QBO) en orden de fecha, facturas/bills en paralelo (config.paralelo),
 y con todo el tiempo de la corrida cuando cursor > hasta. Motivo: ventanas cortadas por tiempo avanzaban el cursor y dejaron
 ~10k docs atrasados que el barrido serial cargaba a ~150 por corrida.
+
+## carga7 (21-dic ~17Z) api_qbo_ecuador_carga7_21dic.zip
+Base = carga6 (vivo). Reversa = carga6.
+Cambio: comparar_pedir (cuadre por mes/entidad) lee el mayor Magaya ano por ano; antes cargaba los ~285k XML de una vez y la funcion (tope 30 min) no terminaba.

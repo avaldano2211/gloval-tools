@@ -1,1 +1,1 @@
-deploy/api_qbo_ecuador_19dic/api_qbo_ecuador_carga6_21dic.zip
+deploy/api_qbo_ecuador_19dic/api_qbo_ecuador_carga7_21dic.zip
