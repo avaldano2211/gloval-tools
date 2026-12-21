@@ -34,3 +34,9 @@ Base = api_portal_tracking17_19dic.zip (vivo). Reversa = api_portal_tracking17_1
 Cambio: facturas/bills cuyo total Magaya difiere 1-2 centavos de cargos+IVA-retención (11 docs ene-2024, no_cuadra):
 la diferencia se suma a la línea de impuesto mayor (o línea mayor sin impuesto). CxC/CxP quedan iguales al total Magaya.
 Prueba en seco dia_2026-12-01: 0 diferencias, 67 cuentas, 584 docs.
+
+## carga6 (21-dic ~11Z) api_qbo_ecuador_carga6_21dic.zip
+Base = api_qbo_ecuador_carga5_20dic.zip (vivo). Reversa = carga5.
+Cambio: barrido (docs con fecha < cursor que no están en QBO) en orden de fecha, facturas/bills en paralelo (config.paralelo),
+y con todo el tiempo de la corrida cuando cursor > hasta. Motivo: ventanas cortadas por tiempo avanzaban el cursor y dejaron
+~10k docs atrasados que el barrido serial cargaba a ~150 por corrida.
