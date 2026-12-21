@@ -6,6 +6,11 @@ on:
   push:
     paths: [deploy/PUBLICAR_API.txt]
   workflow_dispatch:
+    inputs:
+      orch_webhook_secret:
+        description: 'Solo configurar ORCH_WEBHOOK_SECRET (webhook real de Orchestrator) y NO publicar zip'
+        required: false
+        default: ''
 permissions:
   id-token: write
   contents: read
@@ -15,8 +20,36 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      - name: Ocultar secreto
+        if: ${{ inputs.orch_webhook_secret != '' }}
+        run: |
+          S="$(jq -r '.inputs.orch_webhook_secret' "$GITHUB_EVENT_PATH")"
+          echo "::add-mask::$S"
       - uses: actions/checkout@v4
+        if: ${{ inputs.orch_webhook_secret == '' }}
+      - uses: azure/login@v2
+        if: ${{ inputs.orch_webhook_secret != '' }}
+        with:
+          client-id: 39dd73c8-7c6c-4147-87ae-01b4a13cd39f
+          tenant-id: 61213a0a-11f4-4b00-8ee2-55165e049e96
+          subscription-id: f4267bd9-d56d-4ee6-8461-1e868ac48d70
+      - name: Configurar ORCH_WEBHOOK_SECRET (sin publicar)
+        if: ${{ inputs.orch_webhook_secret != '' }}
+        run: |
+          S="$(jq -r '.inputs.orch_webhook_secret' "$GITHUB_EVENT_PATH")"
+          [ "${#S}" -ge 32 ] || { echo "secreto muy corto"; exit 1; }
+          az functionapp config appsettings set -g RG-Gloval-One -n gloval-one-api-prod \
+            --settings "ORCH_WEBHOOK_SECRET=$S" -o none
+          az functionapp config appsettings list -g RG-Gloval-One -n gloval-one-api-prod \
+            --query "[?starts_with(name,'ORCH_WEBHOOK_SECRET')].name" -o tsv
+          for i in $(seq 1 20); do
+            c=$(curl -s -o /dev/null -w '%{http_code}' -m 30 -X POST https://api.gloval1.com/api/orchestrator/webhook \
+              -H 'Content-Type: application/json' -d '{}' || true)
+            echo "webhook real intento $i: $c"; [ "$c" != "503" ] && [ "$c" != "000" ] && [ "$c" != "502" ] && break; sleep 30
+          done
+          [ "$c" = "401" ] || [ "$c" = "400" ] || { echo "el webhook real no respondio como se esperaba ($c)"; exit 1; }
       - name: Zip a publicar
+        if: ${{ inputs.orch_webhook_secret == '' }}
         id: zip
         run: |
           Z="$(head -1 deploy/PUBLICAR_API.txt | tr -d '\r')"
@@ -26,15 +59,18 @@ jobs:
           REMOTO=false; unzip -l "$Z" | grep -q ' node_modules/' || REMOTO=true
           echo "remoto=$REMOTO" >> "$GITHUB_OUTPUT"
       - uses: azure/login@v2
+        if: ${{ inputs.orch_webhook_secret == '' }}
         with:
           client-id: 39dd73c8-7c6c-4147-87ae-01b4a13cd39f
           tenant-id: 61213a0a-11f4-4b00-8ee2-55165e049e96
           subscription-id: f4267bd9-d56d-4ee6-8461-1e868ac48d70
       - name: Publicar
+        if: ${{ inputs.orch_webhook_secret == '' }}
         run: |
           az functionapp deployment source config-zip -g RG-Gloval-One -n gloval-one-api-prod \
             --src "${{ steps.zip.outputs.zip }}" --build-remote ${{ steps.zip.outputs.remoto }}
       - name: Verificar
+        if: ${{ inputs.orch_webhook_secret == '' }}
         run: |
           for i in $(seq 1 24); do
             c=$(curl -s -o /dev/null -w '%{http_code}' -m 30 -X POST https://gloval-one-api-prod.azurewebsites.net/api/azure \
