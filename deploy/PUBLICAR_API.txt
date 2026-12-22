@@ -1,1 +1,1 @@
-deploy/api_wr_pdf_partes_22dic/api_wr_pdf_partes_22dic.zip
+deploy/api_qbo_ec_ar_22dic/api_qbo_ec_ar_22dic.zip
