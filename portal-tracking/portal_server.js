@@ -99,6 +99,53 @@ async function __gtAlcance(ses, clientePedido) {
 var __gtFILTRO = `EXISTS (SELECT 1 FROM OPENJSON(@hints) h WHERE UPPER(w.consignee) LIKE N'%' + REPLACE(REPLACE(REPLACE(h.value, N'[', N'[[]'), N'%', N'[%]'), N'_', N'[_]') + N'%')`;
 
 // ---- acciones ----
+// Cortes de la semana (consolidados ABIERTO marítimo y aéreo) + carga del cliente en cada uno, para que dé
+// instrucciones de embarque desde el portal (Andrés 22-dic). Misma regla que la CS: registrarInstruccion
+// (INSTRUIDO / NO_EMBARCA, solo sobre DISPONIBLE/AVISADO/INSTRUIDO/NO_EMBARCA) y nunca después del cierre de instrucciones.
+async function __gtCortes(ses, b) {
+  const al = await __gtAlcance(ses, b.cliente);
+  const cortes = await __gtQ(`SELECT CAST(c.id AS NVARCHAR(36)) AS id, c.modo, c.anio, c.semana, c.servicio, c.origen, c.destino, c.transportista, c.motonave, c.viaje,
+      CONVERT(NVARCHAR(30), c.etd, 127) AS etd, CONVERT(NVARCHAR(30), c.eta, 127) AS eta,
+      CONVERT(NVARCHAR(30), c.cutoff_regular, 127) AS cutoff_regular, CONVERT(NVARCHAR(30), c.cutoff_hazmat, 127) AS cutoff_hazmat,
+      CONVERT(NVARCHAR(30), c.cutoff_instrucciones, 127) AS cutoff_instrucciones, c.estado
+     FROM dbo.consolidados c
+     WHERE c.estado = N'ABIERTO' AND COALESCE(c.etd, c.cutoff_regular, c.cutoff_instrucciones) >= DATEADD(DAY, -2, SYSDATETIMEOFFSET())
+     ORDER BY c.modo DESC, COALESCE(c.cutoff_instrucciones, c.cutoff_regular, c.etd);`, {});
+  let lineas = [];
+  if (al.hints.length && cortes.length) {
+    lineas = await __gtQ(`SELECT CAST(l.id AS NVARCHAR(36)) AS id, CAST(l.consolidado_id AS NVARCHAR(36)) AS consolidado_id, l.wr_number, l.estado,
+        l.piezas, CAST(l.peso_lb AS FLOAT) AS peso_lb, CAST(l.volumen_cft AS FLOAT) AS volumen_cft, l.hazmat, l.es_parcial, LEFT(l.instruccion_nota, 300) AS nota,
+        CONVERT(NVARCHAR(30), l.instruido_at, 127) AS instruido_at, w.shipper, w.consignee
+       FROM dbo.consolidado_lineas l
+       JOIN dbo.consolidados c ON c.id = l.consolidado_id AND c.estado = N'ABIERTO'
+       JOIN dbo.magaya_warehouse_receipts w ON w.wr_number = l.wr_number
+       WHERE l.estado IN (N'DISPONIBLE', N'AVISADO', N'INSTRUIDO', N'NO_EMBARCA', N'APROBADO', N'EMBARCADO') AND ${al.todos ? "1 = 1" : __gtFILTRO}
+       ORDER BY l.wr_number;`, { hints: JSON.stringify(al.hints) });
+  }
+  return { status: 200, body: { cortes, lineas } };
+}
+async function __gtInstruir(ses, b) {
+  const al = await __gtAlcance(ses, b.cliente);
+  const ids = (Array.isArray(b.ids) ? b.ids : []).map(String).filter((x) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 300);
+  const estado = b.estado === "NO_EMBARCA" ? "NO_EMBARCA" : "INSTRUIDO";
+  if (!ids.length || !al.hints.length) return { status: 400, body: { error: "Elige al menos un recibo." } };
+  const nota = String(b.nota ?? "").replace(/[<>]/g, "").trim().slice(0, 240);
+  const marca = `Portal ${ses.email}` + (nota ? `: ${nota}` : "");
+  const r = await __gtQ(`SET NOCOUNT ON; DECLARE @o TABLE (id NVARCHAR(36));
+      UPDATE l SET estado = @estado, instruido_at = SYSDATETIMEOFFSET(),
+        instruccion_nota = LEFT(@marca, 400)
+      OUTPUT CAST(inserted.id AS NVARCHAR(36)) INTO @o (id)
+      FROM dbo.consolidado_lineas l
+      JOIN dbo.consolidados c ON c.id = l.consolidado_id AND c.estado = N'ABIERTO'
+      JOIN dbo.magaya_warehouse_receipts w ON w.wr_number = l.wr_number
+      WHERE l.id IN (SELECT TRY_CONVERT(uniqueidentifier, value) FROM OPENJSON(@ids))
+        AND l.estado IN (N'DISPONIBLE', N'AVISADO', N'INSTRUIDO', N'NO_EMBARCA')
+        AND (c.cutoff_instrucciones IS NULL OR c.cutoff_instrucciones > SYSDATETIMEOFFSET())
+        AND ${al.todos ? "1 = 1" : __gtFILTRO};
+      SELECT id FROM @o;`, { ids: JSON.stringify(ids), estado, marca, hints: JSON.stringify(al.hints) });
+  __gtLog(ses.email, al.client_id, "instruir", `${estado} ${r.length}/${ids.length}`);
+  return { status: 200, body: { ok: true, actualizados: r.length, pedidos: ids.length } };
+}
 async function __gtCodigo(b) {
   const email = String(b.email ?? "").trim().toLowerCase();
   if (!__gtEMAIL.test(email) || email.length > 320) return { status: 400, body: { error: "Escribe un correo válido." } };
@@ -500,7 +547,7 @@ app.http("portal-api", {
       const ses = await __gtSesion(String(req2.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, ""));
       if (!ses) return { status: 401, headers, jsonBody: { error: "Tu sesión venció. Entra otra vez." } };
       if (b.cliente && !ses.staff) b.cliente = null;
-      const fn = { datos: __gtDatos, wr: __gtWr, vigilar: __gtVigilar, embarques: __gtEmbarques, naviera: __gtNaviera }[accion];
+      const fn = { datos: __gtDatos, wr: __gtWr, vigilar: __gtVigilar, embarques: __gtEmbarques, naviera: __gtNaviera, cortes: __gtCortes, instruir: __gtInstruir }[accion];
       if (accion === "salir") { await __gtQ("DELETE dbo.portal_sesiones WHERE token_hash = @h;", { h: __gtSha(String(req2.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "")) }); return { status: 200, headers, jsonBody: { ok: true } }; }
       if (!fn) return { status: 404, headers, jsonBody: { error: "Acción desconocida" } };
       const r = await fn(ses, b);
