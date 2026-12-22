@@ -6,6 +6,18 @@
 const __QEAR_EMAILS = (process.env.QBO_EC_AR_EMAILS || 'avaldano@glovalgroup.com,gad.goldstein@glovalgroup.com,cindy@glovalecuador.com')
   .split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
 let __qearCache = null;
+// UnappliedAmt no se puede filtrar en QBO: se leen todos los cobros (páginas de 1000 en paralelo, 6 a la vez) y se filtra aquí.
+async function __qearPagos(qbo) {
+  const c = await qbo.http('GET', 'query', { query: 'select count(*) from Payment' });
+  const total = Number(c?.QueryResponse?.totalCount) || 0;
+  const pos = []; for (let p = 1; p <= total; p += 1000) pos.push(p);
+  const out = [];
+  for (let i = 0; i < pos.length; i += 6) {
+    const lotes = await Promise.all(pos.slice(i, i + 6).map((p) => qbo.http('GET', 'query', { query: `select * from Payment STARTPOSITION ${p} MAXRESULTS 1000` })));
+    for (const j of lotes) for (const r of (j?.QueryResponse?.Payment || [])) if (Number(r.UnappliedAmt) > 0.004) out.push(r);
+  }
+  return out;
+}
 async function __qearDatos(forzar) {
   if (!forzar && __qearCache && Date.now() - __qearCache.t < 5 * 6e4) return __qearCache.d;
   const qbo = new __QeQbo(await __qeConectar());
@@ -13,7 +25,7 @@ async function __qearDatos(forzar) {
   const [inv, cm, pm] = await Promise.all([
     qbo.query("select Id, DocNumber, TxnDate, DueDate, TotalAmt, Balance, CustomerRef, CurrencyRef, PrivateNote from Invoice where Balance > '0'"),
     qbo.query("select Id, DocNumber, TxnDate, TotalAmt, Balance, CustomerRef, CurrencyRef from CreditMemo where Balance > '0'"),
-    qbo.query("select Id, PaymentRefNum, TxnDate, TotalAmt, UnappliedAmt, CustomerRef, CurrencyRef from Payment where UnappliedAmt > '0'"),
+    __qearPagos(qbo),
   ]);
   const cli = (r) => ({ cliente_id: r.CustomerRef?.value ?? null, cliente: r.CustomerRef?.name ?? '(sin cliente)', moneda: r.CurrencyRef?.value ?? 'USD' });
   const d = {

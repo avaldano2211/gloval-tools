@@ -1,1 +1,1 @@
-deploy/api_qbo_ec_ar_22dic/api_qbo_ec_ar_22dic.zip
+deploy/api_qbo_ec_ar_22dic/api_qbo_ec_ar2_22dic.zip
