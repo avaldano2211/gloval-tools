@@ -186,6 +186,20 @@ async function __gtExtras(wrs) {
   if (faltan.length) await __gtExtrasCargar(faltan, ahora);
   if (__gtXC.size > 20000) for (const [k, v] of __gtXC) if (v.t < ahora - 9e5) __gtXC.delete(k);
   for (const w of wrs) { const x = __gtXC.get(w.wr_number)?.x; if (x) Object.assign(w, x); }
+  // Días libres pactados por cliente (Andrés 22-dic): dbo.wh_storage_terms, igual que dbo.wh_dias_libres; 30 si no hay regla.
+  const T = await __gtTerms();
+  for (const w of wrs) { let d = null; for (const t of T) if (t.rx.test(String(w.consignee ?? "")) && (d == null || t.dias > d)) d = t.dias; w.libre = d ?? undefined; }
+}
+var __gtTC = { t: 0, v: [] };
+async function __gtTerms() {
+  if (Date.now() - __gtTC.t < 9e5) return __gtTC.v;
+  try {
+    const f = await __gtQ("SELECT dias_libres, patron FROM dbo.wh_storage_terms WHERE activo = 1 AND dias_libres BETWEEN 1 AND 365;", {});
+    const v = [];
+    for (const r of f) { try { v.push({ dias: Number(r.dias_libres), rx: new RegExp(String(r.patron).replace(/\\[mMy]/g, "\\b"), "i") }); } catch {} }
+    __gtTC = { t: Date.now(), v };
+  } catch { __gtTC = { t: Date.now() - 6e5, v: __gtTC.v }; }
+  return __gtTC.v;
 }
 // Notas del WR = "IMPORTANTE" (Andrés 18-dic): se muestran tal cual, salvo líneas con credenciales.
 var __gtRX_CRED = /CLAVE|PASSWORD|CONTRASE|USUARIO|\bPIN\b|\bUSER\b|LOGIN/i;
@@ -214,7 +228,6 @@ async function __gtExtrasCargar(faltan, ahora) {
     const o = {};
     const trk = __gtTrkItems(x.i); if (trk.length) o.trk_items = trk;
     const nv = __gtNov([...x.w, ...x.i]); if (nv.length) o.novedades = nv;
-    const lib = __gtLibre(x.w); if (lib) o.libre = lib;
     __gtXC.set(k, { t: ahora, x: o });
   }
 }
