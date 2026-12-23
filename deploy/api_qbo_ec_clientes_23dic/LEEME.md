@@ -25,3 +25,4 @@ Sobre la misma base. Revisiones de la lista de Cindy: (1) si la fila no trae cal
 - clientes5: proveedores con filas repetidas del mismo nombre -> gana la más completa; nombre suelto (S.A vs S.A., caracteres rotos) para emparejar y para proveedores QBO extra del mismo nombre; 13 dígitos terminados en 001 = RUC. Reversa: clientes4.
 - clientes6: TaxIdentifier enmascarado por QBO se toma como igual (si no, re-actualizaba todo). Reversa: clientes5.
 - clientes7: proveedores con dirección en máx 3 líneas (QBO pierde Line4/5 en Vendor) y país-en-región de QBO cuenta como igual. Reversa: clientes6.
+- clientes8: facturas con facturasHasta (ventanas). Reversa: clientes7.

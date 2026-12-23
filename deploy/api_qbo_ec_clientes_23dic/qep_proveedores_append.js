@@ -237,10 +237,11 @@ async function __qecFacturas(body) {
   const soloVer = !!body.soloVer;
   const qbo = new __QeQbo(await __qeConectar());
   const desde = /^\d{4}-\d{2}-\d{2}$/.test(body.facturasDesde || '') ? body.facturasDesde : '2016-01-01';
+  const hasta = /^\d{4}-\d{2}-\d{2}$/.test(body.facturasHasta || '') ? body.facturasHasta : '';
   const cs = new Map((await qbo.query('select * from Customer where Active in (true,false)')).map((c) => [String(c.Id), c]));
   const qs = Array.isArray(body.facturaIds) && body.facturaIds.length
     ? [`select * from Invoice where Id in (${body.facturaIds.map((x) => `'${String(x).replace(/\D/g, '')}'`).join(',')})`]
-    : [`select * from Invoice where TxnDate >= '${desde}'`];
+    : [`select * from Invoice where TxnDate >= '${desde}'` + (hasta ? ` and TxnDate <= '${hasta}'` : '')];
   const vistas = new Map();
   for (const q of qs) for (const f of await qbo.query(q)) vistas.set(String(f.Id), f);
   const fs = [];
@@ -251,7 +252,7 @@ async function __qecFacturas(body) {
     if (__qecIgual(f, want)) continue;
     fs.push({ f, want });
   }
-  const res = { accion: 'facturas', desde, soloVer, facturasRevisadas: vistas.size, facturasACompletar: fs.length, facturasCompletadas: 0, facturasTotalCambio: [], errores: [] };
+  const res = { accion: 'facturas', desde, hasta, soloVer, facturasRevisadas: vistas.size, facturasACompletar: fs.length, facturasCompletadas: 0, facturasTotalCambio: [], errores: [] };
   if (soloVer) { res.muestra = fs.slice(0, 20).map(({ f, want }) => ({ id: f.Id, num: f.DocNumber, fecha: f.TxnDate, total: f.TotalAmt, antes: f.BillAddr || null, despues: want.BillAddr })); return res; }
   const reversa = [];
   await __qecParalelo(fs, 4, async ({ f, want }) => {
