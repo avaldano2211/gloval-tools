@@ -177,7 +177,7 @@ async function __qecCorrer(body) {
 import { readFileSync as __qecRead } from 'fs';
 import { fileURLToPath as __qecF2P } from 'url';
 import { dirname as __qecDir, join as __qecJoin } from 'path';
-const __qecNorm = (s) => String(s || '').replace(/\u2013/g, '-').replace(/[:\t\r\n]/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
+const __qecNorm = (s) => String(s || '').replace(/&#x([0-9a-fA-F]+);/g, (m, h) => String.fromCodePoint(parseInt(h, 16))).replace(/\u00a0/g, ' ').replace(/\u2013/g, '-').replace(/[:\t\r\n]/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
 const __qecBase = (n) => String(n || '').replace(/ \((C|V|[A-Z]{3}|C [A-Z]{3})\)$/, '').replace(/ \[[0-9a-f]{8}[^\]]*\]$/, '');
 function __qecListaLeer() {
   const f = __qecJoin(__qecDir(__qecF2P(import.meta.url)), 'lista_clientes_cindy_23dic.json');
@@ -208,6 +208,28 @@ function __qecListaCampos(r, terms) {
   const extra = [r.vendedor && `Vendedor: ${r.vendedor}`, r.tipoCliente && `Tipo: ${r.tipoCliente}`, r.tipoId && `Identificación: ${r.tipoId}`].filter(Boolean).join(' | ');
   return { campos: p, notasExtra: extra };
 }
+// v3: si la fila de Cindy no trae calle/teléfono/ciudad, se conserva lo que QBO ya tenía
+const __qecEsId = (l) => /^(RUC|CI|ID|Pasaporte): /.test(String(l || ''));
+const __qecEsTel = (l) => /^Tel: /.test(String(l || ''));
+function __qecMezclarDir(cur, want, r) {
+  const a0 = cur || {}, w = want.BillAddr;
+  if (!w && !Object.keys(a0).some((k) => /^Line\d$/.test(k))) return want;
+  const viejas = ['Line1', 'Line2', 'Line3', 'Line4', 'Line5'].map((k) => a0[k]).filter(Boolean);
+  const nuevas = w ? ['Line1', 'Line2', 'Line3', 'Line4', 'Line5'].map((k) => w[k]).filter(Boolean) : [];
+  const idL = nuevas.filter(__qecEsId).length ? nuevas.filter(__qecEsId) : viejas.filter(__qecEsId);
+  const calle = r.calle ? nuevas.filter((l) => !__qecEsId(l) && !__qecEsTel(l)) : viejas.filter((l) => !__qecEsId(l) && !__qecEsTel(l));
+  const tel = r.telefono ? nuevas.filter(__qecEsTel) : viejas.filter(__qecEsTel);
+  const ls = [...idL, ...calle, ...tel];
+  const a = {};
+  if (ls.length > 5) { ls.splice(4, ls.length - 4, ls.slice(4).join(' / ')); }
+  ls.forEach((l, i) => { a['Line' + (i + 1)] = __qecCorte(l, 500); });
+  for (const k of ['City', 'Country', 'CountrySubDivisionCode', 'PostalCode']) {
+    const v = (w && w[k]) || ((k === 'City' || k === 'CountrySubDivisionCode' || k === 'PostalCode') && r.ciudad ? null : k === 'Country' && r.pais ? null : a0[k]);
+    if (v) a[k] = v;
+  }
+  return Object.keys(a).length ? { ...want, BillAddr: a } : want;
+}
+const __qecLlenos = (r) => Object.entries(r).filter(([k, v]) => k !== 'fila' && String(v ?? '').trim()).length;
 function __qecNotas(actual, marcaNueva, extra) {
   const marca = (/^(MAGAYA-EC:\S+(?: tipo=\S+)?|LISTA-CINDY-EC)/.exec(actual || '') || [])[1] || marcaNueva;
   return __qecCorte(extra ? `${marca} | ${extra}` : marca, 2000);
@@ -240,6 +262,10 @@ async function __qecLista(body) {
     const n = __qecNorm(x.nombre); if (!entN.has(n)) entN.set(n, []); entN.get(n).push(x);
     const r = String(x.det?.ruc || '').replace(/\s/g, ''); if (r) { if (!entR.has(r)) entR.set(r, []); entR.get(r).push(x); }
   }
+  const entG = new Map(E.clientes.map((x) => [x.guid, x]));
+  const rucDe = (x) => String(x?.det?.ruc || '').replace(/\s/g, '');
+  // un cliente QBO hallado solo por nombre que es de OTRA entidad Magaya entra solo si esa entidad no tiene RUC distinto
+  const nombreSirve = (c, id) => { const g = (/MAGAYA-EC:(\S+)/.exec(c.Notes || '') || [])[1]; const e = g && entG.get(g); return !e || !id || !rucDe(e) || rucDe(e) === id; };
   const qDe = (ent) => [...(porGuidQ.get(ent.guid) || []), ...(porGuidQ.get('NAME:' + __qecNorm(ent.nombre)) || [])];
   const plan = new Map(); // Id QBO -> { c, filas:[...], campos, notas }
   const crear = [];
@@ -249,7 +275,7 @@ async function __qecLista(body) {
     if (ents.length !== 1) { ents = entN.get(n) || []; regla = 'magaya_nombre'; }
     if (ents.length !== 1) { ents = id ? (entR.get(id) || []) : []; regla = 'magaya_ruc'; }
     // clientes QBO: los de la entidad Magaya (todas las monedas) + los que tienen exactamente el mismo nombre
-    const byN = porNombreQ.get(n) || [];
+    const byN = (porNombreQ.get(n) || []).filter((c) => nombreSirve(c, id));
     let qs = ents.length === 1 ? qDe(ents[0]) : [];
     if (!qs.length) regla = byN.length > 1 ? 'qbo_nombre_varios' : byN.length === 1 ? 'qbo_nombre' : (ents.length > 1 ? 'magaya_varios' : 'sin_pareja');
     qs = [...new Map([...qs, ...byN].map((c) => [String(c.Id), c])).values()];
@@ -263,24 +289,38 @@ async function __qecLista(body) {
       const k = String(c.Id);
       const ya = plan.get(k);
       if (ya) {
-        if (JSON.stringify(ya.campos) !== JSON.stringify(campos) || ya.notasExtra !== notasExtra) { ya.conflicto = true; ya.filas.push(r.fila); }
-        else ya.filas.push(r.fila);
+        if (JSON.stringify(ya.campos) !== JSON.stringify(campos) || ya.notasExtra !== notasExtra) {
+          // misma identificación repetida en la lista: gana la fila con más datos
+          if (String(ya.r.id || '').replace(/\s/g, '') === id && id && __qecLlenos(ya.r) !== __qecLlenos(r)) {
+            if (__qecLlenos(r) > __qecLlenos(ya.r)) Object.assign(ya, { r, nombre: r.nombre, campos, notasExtra });
+            ya.repetida = true; ya.filas.push(r.fila);
+          } else { ya.conflicto = true; ya.filas.push(r.fila); }
+        } else ya.filas.push(r.fila);
         continue;
       }
-      plan.set(k, { c, filas: [r.fila], nombre: r.nombre, regla, campos, notasExtra });
+      plan.set(k, { c, r, filas: [r.fila], nombre: r.nombre, regla, campos, notasExtra });
     }
   }
   const tareas = [];
   for (const x of plan.values()) {
     if (x.conflicto) { res.conflictos.push({ qbo: x.c.Id, nombreQbo: x.c.DisplayName, filas: x.filas, motivo: 'filas distintas de la lista apuntan al mismo cliente QBO' }); continue; }
     const notas = __qecNotas(x.c.Notes, 'LISTA-CINDY-EC', x.notasExtra);
-    const want = { ...x.campos, Notes: notas };
+    const want = __qecMezclarDir(x.c.BillAddr, { ...x.campos, Notes: notas }, x.r);
     if (__qecIgual(x.c, want)) { res.yaIguales++; continue; }
     tareas.push({ ...x, want });
   }
   // filas sin pareja: no crear duplicados de una misma fila repetida (mismo nombre)
   const vistos = new Set(), crear2 = [];
-  for (const x of crear) { const k = __qecNorm(x.r.nombre); if (vistos.has(k)) continue; vistos.add(k); crear2.push(x); }
+  const idsQbo = new Map();
+  for (const x of plan.values()) { const i = String(x.r.id || '').replace(/\s/g, ''); if (i) idsQbo.set(i, x.c); }
+  for (const c of custs) for (const l of ['Line1', 'Line2'].map((k) => c.BillAddr?.[k]).filter(__qecEsId)) { const i = l.replace(/^[^:]+: /, '').replace(/\s/g, ''); if (i && !idsQbo.has(i)) idsQbo.set(i, c); }
+  res.noCreadosMismaId = [];
+  for (const x of crear) {
+    const i = String(x.r.id || '').replace(/\s/g, '');
+    const c = i.length >= 6 && idsQbo.get(i);
+    if (c) { res.noCreadosMismaId.push({ fila: x.r.fila, nombre: x.r.nombre, id: i, qbo: c.Id, nombreQbo: c.DisplayName }); continue; }
+    const k = __qecNorm(x.r.nombre); if (vistos.has(k)) continue; vistos.add(k); crear2.push(x);
+  }
   res.aActualizar = tareas.length; res.aCrear = body.crear === false ? 0 : crear2.length;
   res.sinPareja = crear2.map((x) => ({ fila: x.r.fila, nombre: x.r.nombre, id: x.r.id, guidMagaya: x.guid }));
   res.qboSinFila = custs.filter((c) => c.Active !== false && !plan.has(String(c.Id))).map((c) => ({ id: c.Id, nombre: c.DisplayName }));
