@@ -34,7 +34,7 @@ function __qeEntDet(e) {
 }
 const __qecCorte = (s, n) => String(s || '').slice(0, n);
 function __qecCorreos(s) {
-  const ok = String(s || '').split(/[;,\s]+/).map((x) => x.trim()).filter((x) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x));
+  const ok = String(s || '').replace(/[<>\[\]()"']/g, ' ').split(/[;,\s]+/).map((x) => x.trim()).filter((x) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x));
   let out = '';
   for (const x of ok) { const t = out ? `${out}, ${x}` : x; if (t.length > 100) break; out = t; }
   return out;
