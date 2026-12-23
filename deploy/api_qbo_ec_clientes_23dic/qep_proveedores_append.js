@@ -10,6 +10,18 @@ function __qepLeer() {
 }
 const __qepBase = (n) => String(n || '').replace(/ \((C|V|[A-Z]{3}|[CV] [A-Z]{3})\)$/, '').replace(/ \[[0-9a-f]{8}[^\]]*\]$/, '');
 const __qepCorreo = (s) => __qecCorreos(String(s || '').replace(/[<>\[\]()"']/g, ' '));
+// QBO guarda solo Line1-Line3 en la dirección del PROVEEDOR (Line4/5 se pierden): juntar la calle para que entre en 3 líneas
+function __qep3(ba) {
+  if (!ba) return ba;
+  const ls = ['Line1', 'Line2', 'Line3', 'Line4', 'Line5'].map((k) => ba[k]).filter((x) => x && String(x).trim());
+  if (ls.length <= 3) return ba;
+  const head = __qecEsId(ls[0]) ? [ls.shift()] : [], tail = __qecEsTel(ls[ls.length - 1]) ? [ls.pop()] : [];
+  const slots = 3 - head.length - tail.length;
+  const calle = ls.length > slots ? [...ls.slice(0, slots - 1), ls.slice(slots - 1).join(' ')] : ls;
+  const out = { ...ba }; for (const k of ['Line1', 'Line2', 'Line3', 'Line4', 'Line5']) delete out[k];
+  [...head, ...calle, ...tail].forEach((l, i) => { out['Line' + (i + 1)] = String(l).slice(0, 500); });
+  return out;
+}
 function __qepCampos(r, terms) {
   const id = String(r.id || '').replace(/\s/g, '');
   const t = String(r.tipoId || '').toUpperCase();
@@ -42,6 +54,7 @@ function __qepCampos(r, terms) {
   if (id && (etq === 'RUC' || etq === 'CI')) p.TaxIdentifier = id;
   // pseudo-fila para __qecMezclarDir (qué trae la fila: si viene en blanco se conserva lo de QBO)
   const rm = { calle: calles.join(' '), telefono: r.telefono, ciudad, pais };
+  if (p.BillAddr) p.BillAddr = __qep3(p.BillAddr);
   return { campos: p, rm };
 }
 async function __qepGuardar(fn, base, extra) {
@@ -148,10 +161,14 @@ async function __qepProveedores(body) {
   for (const x of plan.values()) {
     if (x.conflicto) { res.conflictos.push({ qbo: x.v.Id, nombreQbo: x.v.DisplayName, filas: x.filas, motivo: 'filas distintas de la lista apuntan al mismo proveedor QBO' }); continue; }
     const want = __qecMezclarDir(x.v.BillAddr, { ...x.campos }, x.rm);
+    if (want.BillAddr) want.BillAddr = __qep3(want.BillAddr);
+    // QBO pasa el país a la región cuando no hay provincia: comparar con eso deshecho
+    const vb = x.v.BillAddr ? { ...x.v.BillAddr } : null;
+    if (vb && want.BillAddr && want.BillAddr.Country && !want.BillAddr.CountrySubDivisionCode && !vb.Country && vb.CountrySubDivisionCode === want.BillAddr.Country) { vb.Country = vb.CountrySubDivisionCode; delete vb.CountrySubDivisionCode; }
     // QBO devuelve el TaxIdentifier enmascarado (XXXXXXXXX0001): si coincide largo y últimos 4, ya está puesto
     const ti = String(x.v.TaxIdentifier || ''), tw = String(want.TaxIdentifier || '');
     if (tw && ti && ti.length === tw.length && ti.slice(-4) === tw.slice(-4)) delete want.TaxIdentifier;
-    if (__qecIgual(x.v, want)) { res.yaIguales++; continue; }
+    if (__qecIgual({ ...x.v, BillAddr: vb }, want)) { res.yaIguales++; continue; }
     tareas.push({ ...x, want });
   }
   const idsQbo = new Map();
