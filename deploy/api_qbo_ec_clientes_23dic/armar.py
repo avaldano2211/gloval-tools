@@ -46,7 +46,7 @@ b = """    const tipo = rol === 'customer' ? 'Customer' : 'Vendor';
     const { r } = await __qecGuardar((pp, i) => this.qbo.create(tipo, pp, i ? __qe_reqId(k, 'qec' + i) : __qe_reqId(k)), p, __qecCampos(ent.det, ent.name, rol) || {});
     this.nombres.add(nombre.toLowerCase());"""
 ec = rep(ec, a, b)
-s = pre + ec.rstrip('\n') + '\n\n' + open(os.path.join(aqui, 'qec_clientes_append.js')).read()
+s = pre + ec.rstrip('\n') + '\n\n' + open(os.path.join(aqui, 'qec_clientes_append.js')).read() + '\n\n' + open(os.path.join(aqui, 'qep_proveedores_append.js')).read()
 # reescribir zip
 zo = zipfile.ZipFile(salida, 'w', zipfile.ZIP_DEFLATED)
 for it in z.infolist():
@@ -56,5 +56,7 @@ for it in z.infolist():
     if it.filename == 'dist/index.js':
         zj = zipfile.ZipInfo('dist/lista_clientes_cindy_23dic.json', it.date_time); zj.external_attr = it.external_attr; zj.compress_type = zipfile.ZIP_DEFLATED
         zo.writestr(zj, open(os.path.join(aqui, 'lista_clientes_cindy_23dic.json'), 'rb').read())
+        zp = zipfile.ZipInfo('dist/lista_proveedores_ec_23dic.json', it.date_time); zp.external_attr = it.external_attr; zp.compress_type = zipfile.ZIP_DEFLATED
+        zo.writestr(zp, open(os.path.join(aqui, 'lista_proveedores_ec_23dic.json'), 'rb').read())
 zo.close()
 print('ok', len(s))

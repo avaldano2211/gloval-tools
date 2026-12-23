@@ -387,6 +387,8 @@ __appQEC.http('qbo-ecuador-clientes', {
         return { jsonBody: { qbo: c, magaya: ent || null, deseado: ent ? __qecCampos(ent.det, ent.nombre, 'customer') : null } };
       }
       if (body.accion === 'lista') return { jsonBody: await __qecLista(body) };
+      if (body.accion === 'proveedores') return { jsonBody: await __qepProveedores(body) };
+      if (body.accion === 'facturas') return { jsonBody: await __qecFacturas(body) };
       if (!body.magaya) return { status: 400, jsonBody: { error: 'desde el 23-dic la fuente es la lista de Cindy: usar accion "lista" (o magaya:true para la carga desde Magaya)' } };
       return { jsonBody: await __qecCorrer(body) };
     } catch (e) {

@@ -19,3 +19,6 @@ Cambios (`armar.py base.zip salida.zip`):
 
 ## clientes3 (23-dic)
 Sobre la misma base. Revisiones de la lista de Cindy: (1) si la fila no trae calle/teléfono/ciudad se conserva lo que QBO tenía; (2) no se crea un cliente si su identificación ya está en un cliente QBO (sale en noCreadosMismaId); (3) nombres QBO con entidades &#x..; se decodifican al comparar; (4) un cliente hallado solo por nombre de OTRA entidad Magaya con RUC distinto no se toca (ANKER Colombia/Panamá); (5) misma identificación repetida en la lista: gana la fila con más datos (CEDAL). Reversa: api_qbo_ec_clientes2_23dic.zip.
+
+## clientes4 (23-dic, sin publicar hasta 6 p.m.)
++ accion 'proveedores' (lista PROVEEDORES-MAGAYA.xlsx de Andrés -> lista_proveedores_ec_23dic.json, 2.503 filas; empareja por estado ent|guid|vendor|moneda y nombre) y accion 'facturas' (copia BillAddr del cliente a facturas emitidas; se detiene si cambia total/saldo). Correos: se quitan <>[]() antes de validar. Reversa: api_qbo_ec_clientes3_23dic.zip.
