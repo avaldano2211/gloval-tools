@@ -1,6 +1,6 @@
 # api_qbo_ec_clientes_23dic
 
-Base: `deploy/api_qbo_ec_ar_22dic/api_qbo_ec_ar3_22dic.zip` (vivo el 23-dic). Reversa: volver a publicar esa base.
+Base: `deploy/api_qbo_ec_ar_22dic/api_qbo_ec_ar3_22dic.zip`. clientes2 = + acción "lista" (lista de Cindy, dist/lista_clientes_cindy_23dic.json). Reversa: api_qbo_ec_clientes_23dic.zip (o la base).
 
 Pedido (Andrés/Janeth, 23-dic): facturas de QBO Ecuador salían sin RUC, dirección ni teléfono. Causa: el cargador
 Magaya→QBO EC creaba cada cliente solo con el nombre.

@@ -53,5 +53,8 @@ for it in z.infolist():
     data = s.encode('utf8') if it.filename == 'dist/index.js' else z.read(it.filename)
     zi = zipfile.ZipInfo(it.filename, it.date_time); zi.external_attr = it.external_attr; zi.compress_type = zipfile.ZIP_DEFLATED
     zo.writestr(zi, data)
+    if it.filename == 'dist/index.js':
+        zj = zipfile.ZipInfo('dist/lista_clientes_cindy_23dic.json', it.date_time); zj.external_attr = it.external_attr; zj.compress_type = zipfile.ZIP_DEFLATED
+        zo.writestr(zj, open(os.path.join(aqui, 'lista_clientes_cindy_23dic.json'), 'rb').read())
 zo.close()
 print('ok', len(s))
