@@ -13,7 +13,7 @@ const __qepCorreo = (s) => __qecCorreos(String(s || '').replace(/[<>\[\]()"']/g,
 function __qepCampos(r, terms) {
   const id = String(r.id || '').replace(/\s/g, '');
   const t = String(r.tipoId || '').toUpperCase();
-  const etq = /RUC/.test(t) ? 'RUC' : /CEDULA/.test(t) ? 'CI' : /PASAPORTE/.test(t) ? 'Pasaporte' : /EXTERIOR/.test(t) ? 'ID' : (/^\d{13}$/.test(id) ? 'RUC' : /^\d{10}$/.test(id) ? 'CI' : 'ID');
+  const etq = /RUC/.test(t) || /^\d{10}001$/.test(id) ? 'RUC' : /CEDULA/.test(t) ? 'CI' : /PASAPORTE/.test(t) ? 'Pasaporte' : /EXTERIOR/.test(t) ? 'ID' : (/^\d{13}$/.test(id) ? 'RUC' : /^\d{10}$/.test(id) ? 'CI' : 'ID');
   const fact = !!(r.f1 || r.f2 || r.f3 || r.fciudad || r.fpais);
   const calles = (fact ? [r.f1, r.f2, r.f3] : [r.c1, r.c2, r.c3]).map((x) => String(x || '').trim()).filter(Boolean);
   const ciudad = fact ? r.fciudad : r.ciudad, estado = fact ? r.festado : r.estado, pais = fact ? r.fpais : r.pais, postal = fact ? r.fpostal : r.postal;
@@ -82,6 +82,12 @@ async function __qepProveedores(body) {
   }
   const porNombreV = new Map();
   for (const v of vends) for (const k of new Set([__qecNorm(v.CompanyName), __qecNorm(__qepBase(v.DisplayName)), __qecNorm(v.PrintOnCheckName)])) if (k) { if (!porNombreV.has(k)) porNombreV.set(k, []); porNombreV.get(k).push(v); }
+  // nombre "suelto": sin puntos/espacios/sufijo societario ni caracteres rotos (S.A vs S.A., &#xFFFD;)
+  const suelto = (x) => __qecNorm(x).replace(/\uFFFD/g, '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Z0-9]/g, '').replace(/(SAS|SA|CIALTDA|CLTDA|LTDA|SRL|INC|LLC|CORP|SAC)$/, '');
+  const porSueltoV = new Map();
+  for (const v of vends) for (const k of new Set([suelto(v.CompanyName), suelto(__qepBase(v.DisplayName))])) if (k && k.length >= 6) { if (!porSueltoV.has(k)) porSueltoV.set(k, []); porSueltoV.get(k).push(v); }
+  const filasSuelto = new Map();
+  for (const r of filas) { const k = suelto(r.nombre); if (k) { if (!filasSuelto.has(k)) filasSuelto.set(k, []); filasSuelto.get(k).push(r); } }
   const todas = [...E.porGuid.values()];
   const rucDe = (x) => String(x?.det?.ruc || '').replace(/\s/g, '');
   const entN = new Map(), entR = new Map();
@@ -98,7 +104,10 @@ async function __qepProveedores(body) {
     if (!ents.length) { ents = id ? (entR.get(id) || []) : []; regla = 'magaya_ruc'; if (ents.length > 1) ents = []; }
     const byN = (porNombreV.get(n) || []).filter((v) => nombreSirve(v, id));
     let qs = ents.flatMap((e) => vDeGuid.get(e.guid) || []);
-    if (!qs.length) regla = byN.length > 1 ? 'qbo_nombre_varios' : byN.length === 1 ? 'qbo_nombre' : 'sin_pareja';
+    let byS = [];
+    if (!qs.length && !byN.length) { const k = suelto(r.nombre); byS = (k.length >= 6 && (filasSuelto.get(k) || []).length === 1 ? porSueltoV.get(k) || [] : []).filter((v) => nombreSirve(v, id)); }
+    if (!qs.length) regla = byN.length > 1 ? 'qbo_nombre_varios' : byN.length === 1 ? 'qbo_nombre' : byS.length ? 'qbo_nombre_suelto' : 'sin_pareja';
+    if (byS.length) byN.push(...byS);
     qs = [...new Map([...qs, ...byN].map((v) => [String(v.Id), v])).values()];
     const { campos, rm } = __qepCampos(r, terms);
     res.porRegla[regla] = (res.porRegla[regla] || 0) + 1;
@@ -112,8 +121,10 @@ async function __qepProveedores(body) {
       const ya = plan.get(k);
       if (ya) {
         if (JSON.stringify(ya.campos) !== JSON.stringify(campos)) {
-          if (String(ya.r.id || '').replace(/\s/g, '') === id && id && __qecLlenos(ya.r) !== __qecLlenos(r)) {
-            if (__qecLlenos(r) > __qecLlenos(ya.r)) Object.assign(ya, { r, campos, rm });
+          const idYa = String(ya.r.id || '').replace(/\s/g, ''), mismoN = __qecNorm(ya.r.nombre) === __qecNorm(r.nombre);
+          const peso = (x) => __qecLlenos(x) * 10000 + JSON.stringify(x).length;
+          if ((idYa === id && id) || (mismoN && (idYa === id || !idYa || !id))) {
+            if (peso(r) > peso(ya.r)) Object.assign(ya, { r, campos, rm });
             ya.filas.push(r.fila);
           } else { ya.conflicto = true; ya.filas.push(r.fila); }
         } else ya.filas.push(r.fila);
@@ -121,6 +132,17 @@ async function __qepProveedores(body) {
       }
       plan.set(k, { v, r, rm, filas: [r.fila], regla, campos });
     }
+  }
+  // proveedores QBO sin fila cuyo nombre suelto coincide con UNA sola fila (otra entidad Magaya del mismo proveedor, p.ej. "S.A (V)")
+  for (const v of vends) {
+    if (plan.has(String(v.Id)) || /\bPRUEBA\b/i.test(v.DisplayName || '')) continue;
+    const k = suelto(__qepBase(v.DisplayName)); const fs = k.length >= 6 ? filasSuelto.get(k) || [] : [];
+    if (fs.length !== 1) continue;
+    const r = fs[0], id = String(r.id || '').replace(/\s/g, '');
+    if (!nombreSirve(v, id) || /^s[ií]$/i.test(r.inactivo)) continue;
+    const { campos, rm } = __qepCampos(r, terms);
+    plan.set(String(v.Id), { v, r, rm, filas: [r.fila], regla: 'qbo_suelto_extra', campos });
+    res.porRegla.qbo_suelto_extra = (res.porRegla.qbo_suelto_extra || 0) + 1;
   }
   const tareas = [];
   for (const x of plan.values()) {
