@@ -1,1 +1,1 @@
-deploy/api_qbo_ec_clientes_23dic/api_qbo_ec_clientes5_23dic.zip
+deploy/api_qbo_ec_clientes_23dic/api_qbo_ec_clientes6_23dic.zip
