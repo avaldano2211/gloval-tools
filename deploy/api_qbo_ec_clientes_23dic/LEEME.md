@@ -23,3 +23,4 @@ Sobre la misma base. Revisiones de la lista de Cindy: (1) si la fila no trae cal
 ## clientes4 (23-dic, sin publicar hasta 6 p.m.)
 + accion 'proveedores' (lista PROVEEDORES-MAGAYA.xlsx de Andrés -> lista_proveedores_ec_23dic.json, 2.503 filas; empareja por estado ent|guid|vendor|moneda y nombre) y accion 'facturas' (copia BillAddr del cliente a facturas emitidas; se detiene si cambia total/saldo). Correos: se quitan <>[]() antes de validar. Reversa: api_qbo_ec_clientes3_23dic.zip.
 - clientes5: proveedores con filas repetidas del mismo nombre -> gana la más completa; nombre suelto (S.A vs S.A., caracteres rotos) para emparejar y para proveedores QBO extra del mismo nombre; 13 dígitos terminados en 001 = RUC. Reversa: clientes4.
+- clientes6: TaxIdentifier enmascarado por QBO se toma como igual (si no, re-actualizaba todo). Reversa: clientes5.

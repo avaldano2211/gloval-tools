@@ -148,6 +148,9 @@ async function __qepProveedores(body) {
   for (const x of plan.values()) {
     if (x.conflicto) { res.conflictos.push({ qbo: x.v.Id, nombreQbo: x.v.DisplayName, filas: x.filas, motivo: 'filas distintas de la lista apuntan al mismo proveedor QBO' }); continue; }
     const want = __qecMezclarDir(x.v.BillAddr, { ...x.campos }, x.rm);
+    // QBO devuelve el TaxIdentifier enmascarado (XXXXXXXXX0001): si coincide largo y últimos 4, ya está puesto
+    const ti = String(x.v.TaxIdentifier || ''), tw = String(want.TaxIdentifier || '');
+    if (tw && ti && ti.length === tw.length && ti.slice(-4) === tw.slice(-4)) delete want.TaxIdentifier;
     if (__qecIgual(x.v, want)) { res.yaIguales++; continue; }
     tareas.push({ ...x, want });
   }
