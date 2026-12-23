@@ -1,0 +1,17 @@
+# api_qbo_ec_clientes_23dic
+
+Base: `deploy/api_qbo_ec_ar_22dic/api_qbo_ec_ar3_22dic.zip` (vivo el 23-dic). Reversa: volver a publicar esa base.
+
+Pedido (Andrés/Janeth, 23-dic): facturas de QBO Ecuador salían sin RUC, dirección ni teléfono. Causa: el cargador
+Magaya→QBO EC creaba cada cliente solo con el nombre.
+
+Cambios (`armar.py base.zip salida.zip`):
+- `qec_nucleo_patch.js` (antes del núcleo EC): `__qeEntDet` (RUC=EntityID, dirección de facturación, teléfono,
+  correo fact. electrónica), `__qecCampos` (RUC como 1ª línea de la dirección, Tel como línea, PrimaryPhone,
+  PrimaryEmailAddr, PrimaryTaxIdentifier), `__qecGuardar` (reintenta sin RUC/correo si QBO los rechaza).
+- `__qeEnt` lleva `det`; `entidad0` crea clientes/proveedores con esos datos y reusa clientes ya creados
+  con la marca `MAGAYA-EC:<guid>` (mapa `porGuid` en `cargarCatalogos`).
+- `qec_clientes_append.js`: POST `/api/qbo-ecuador-clientes` `{soloVer, segundos, crear, facturas, facturasDesde,
+  facturaIds, limite, ids}`; `{accion:'cliente', id}` solo lectura; GET = última corrida.
+  Lee la lista de entidades `magaya-archivo/EC/_entidades/<fecha>.xml.gz` (la más nueva).
+  Reversa por registro en `qbo-ecuador/clientes/reversa/<fecha>.jsonl`.
