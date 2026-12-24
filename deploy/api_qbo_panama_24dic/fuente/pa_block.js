@@ -1904,14 +1904,15 @@ async function __qaImportar(hastaMs, { soloVer = false } = {}) {
   const tam = (await (await __qaPool()).request().query("SELECT CAST(DATABASEPROPERTYEX(DB_NAME(), 'MaxSizeInBytes') AS bigint) AS maxb, (SELECT SUM(CAST(size AS bigint)) * 8192 FROM sys.database_files WHERE type = 0) AS asignado, (SELECT SUM(CAST(FILEPROPERTY(name, 'SpaceUsed') AS bigint)) * 8192 FROM sys.database_files WHERE type = 0) AS usado")).recordset[0];
   if (tam && tam.maxb && tam.usado / tam.maxb > 0.85) return { error: 'base de datos sobre 85% de su tamaño máximo: importación detenida', tam, frontera: '2012-01-01', terminado: false };
   const cont = __qaArchivo();
-  const est = await __qaLeerJson('importar.json', { hechas: {} });
+  const est = await __qaLeerJson('importar_pa.json', { hechas: {} });
   // carpetas de ventana por tipo (se listan una vez y se guardan; la copia de 2012-2026 ya está completa)
-  if (!est.carpetas || soloVer) {
+  if (!est.carpetas || !est.carpetas.length || soloVer || !est.listado || Date.now() - Date.parse(est.listado) > 50 * 60000) {
+    est.listado = new Date().toISOString();
     const carpetas = [];
     for (const tipo of __QA_TIPOS) {
       const vistas = new Map();
       for await (const it of cont.listBlobsFlat({ prefix: `PA/${tipo}/` })) {
-        const mm = it.name.match(/^EC\/(\w+)\/(\d{4})\/(\d{4}-\d{2}-\d{2})_(\d{4}-\d{2}-\d{2})\/(p\d+\.xml\.gz)$/);
+        const mm = it.name.match(/^PA\/(\w+)\/(\d{4})\/(\d{4}-\d{2}-\d{2})_(\d{4}-\d{2}-\d{2})\/(p\d+\.xml\.gz)$/);
         if (!mm) continue;
         const k = `PA/${tipo}/${mm[2]}/${mm[3]}_${mm[4]}/`;
         if (!vistas.has(k)) vistas.set(k, { k, tipo, s: mm[3], e: mm[4], p: [] });
@@ -1921,7 +1922,7 @@ async function __qaImportar(hastaMs, { soloVer = false } = {}) {
     }
     carpetas.sort((a, b) => (a.s < b.s ? -1 : a.s > b.s ? 1 : a.tipo < b.tipo ? -1 : 1));
     est.carpetas = carpetas.map((c) => ({ ...c, p: c.p.sort() }));
-    if (!soloVer) await __qaEscribirJson('importar.json', est);
+    if (!soloVer) await __qaEscribirJson('importar_pa.json', est);
   }
   const res = { tam, carpetas: est.carpetas.length, paginas: est.carpetas.reduce((t, c) => t + c.p.length, 0), hechasAntes: Object.keys(est.hechas).length, hechas: 0, docs: 0, errores: [] };
   if (soloVer) { res.porTipo = {}; for (const c of est.carpetas) { const x = (res.porTipo[c.tipo] ||= { carpetas: 0, paginas: 0, desde: c.s, hasta: c.e }); x.carpetas++; x.paginas += c.p.length; x.hasta = c.e; } return res; }
@@ -1951,8 +1952,8 @@ async function __qaImportar(hastaMs, { soloVer = false } = {}) {
       }
       if (hechasP.size >= c.p.length) { est.hechas[c.k] = new Date().toISOString(); est.parcial = null; res.hechas++; }
       else est.parcial = { k: c.k, p: [...hechasP] };
-      await __qaEscribirJson('importar.json', est);
-    } catch (e) { res.errores.push(`${c.k}: ${String(e.message || e).slice(0, 200)}`); await __qaEscribirJson('importar.json', est); break; }
+      await __qaEscribirJson('importar_pa.json', est);
+    } catch (e) { res.errores.push(`${c.k}: ${String(e.message || e).slice(0, 200)}`); await __qaEscribirJson('importar_pa.json', est); break; }
   }
   // frontera: por tipo, fin de la última ventana seguida ya importada (+1 día); si el tipo terminó, no limita
   let frontera = null;
@@ -1991,10 +1992,12 @@ if (process.env.FN_TIMERS_OFF !== '1' && !__qaPausados.includes(__QAC.timer)) {
         if (!cfg.activo) return;
         // importación desde la copia de Magaya (blob) antes de cargar: hasta 4 min por corrida; el cargador no pasa de la frontera
         let frontera = null;
-        if (!cfg.importado) { const ri = await __qaImportar(Date.now() + 4 * 60000); console.log('[qbo-panama] importar', JSON.stringify(ri)); frontera = ri.frontera; if (ri.terminado) { const c3 = { ...__QA_CONFIG_DEF, ...(await __qaLeerJson('config.json', {})), importado: new Date().toISOString() }; await __qaEscribirJson('config.json', c3); cfg.importado = c3.importado; } }
+        const importarYa = !cfg.importadoPa || Date.now() - Date.parse(cfg.importadoPa) > 55 * 60000; // PA: re-importa cada hora lo nuevo de la copia
+        if (cfg.hastaHoy) { const hoy = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10); if (cfg.hasta < hoy) cfg.hasta = hoy; }
+        if (importarYa) { const ri = await __qaImportar(Date.now() + 4 * 60000); console.log('[qbo-panama] importar', JSON.stringify(ri)); frontera = ri.frontera; if (ri.terminado) { const c3 = { ...__QA_CONFIG_DEF, ...(await __qaLeerJson('config.json', {})), importadoPa: new Date().toISOString() }; await __qaEscribirJson('config.json', c3); cfg.importadoPa = c3.importadoPa; } }
         const hastaMax = frontera ? __qaDia(frontera, -1) : null;
         if (hastaMax && cfg.hasta > hastaMax) cfg.hasta = hastaMax;
-        if (!cfg.importado) cfg.minutos = Math.max(3, (cfg.minutos || 8) - 4);
+        if (!cfg.importadoPa) cfg.minutos = Math.max(3, (cfg.minutos || 8) - 4);
         if (cfg.cursor > cfg.hasta && !(cfg.pendientes || []).length && !(cfg.centavosFx && cfg.centavosFx.desde) && !(cfg.rehacer || []).length) return; // carga25: también corre por centavosFx y rehacer forzados
         const r = await __qaCorrer({ limiteMs: (cfg.minutos || 8) * 60000, avanzarCursor: true, hastaMax });
         console.log('[qbo-panama]', JSON.stringify({ ...r, errs: undefined, ventanas: (r.ventanas || []).length }));
@@ -2014,7 +2017,7 @@ __appQA.http('qbo-panama', {
       const fecha = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
       if (body.accion === 'config') {
         const cfg = { ...__QA_CONFIG_DEF, ...(await __qaLeerJson('config.json', {})) };
-        for (const c of ['activo', 'cursor', 'hasta', 'ventanaDias', 'minutos', 'pendientes', 'rehacer', 'edicionesDias', 'centavosFx', 'paralelo']) if (c in body) cfg[c] = body[c];
+        for (const c of ['hastaHoy', 'activo', 'cursor', 'hasta', 'ventanaDias', 'minutos', 'pendientes', 'rehacer', 'edicionesDias', 'centavosFx', 'paralelo']) if (c in body) cfg[c] = body[c];
         await __qaEscribirJson('config.json', cfg);
         return { jsonBody: { ok: true, config: { ...cfg, pendientes: (cfg.pendientes || []).length } } };
       }
@@ -2118,7 +2121,7 @@ __appQA.http('qbo-panama', {
       if (body.accion === 'conteo') {
         const pool = await __qaPool();
         const r = await pool.request().query("SELECT tx_type, YEAR(range_day) AS anio, COUNT(*) AS n FROM dbo.qb_hist_magaya_raw WHERE company = 'PA' GROUP BY tx_type, YEAR(range_day) ORDER BY 2, 1");
-        return { jsonBody: { filas: r.recordset, importar: await __qaLeerJson('importar.json', null) } };
+        return { jsonBody: { filas: r.recordset, importar: await __qaLeerJson('importar_pa.json', null) } };
       }
       if (body.accion === 'estado_clave') {
         const estado = new __QaEstado(); await estado.cargar();

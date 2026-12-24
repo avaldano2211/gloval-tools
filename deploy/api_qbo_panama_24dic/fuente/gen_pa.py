@@ -71,3 +71,17 @@ s = s.replace(a, """    for (const k of [...(L.crearCuentas || [])]) {
 """ + a)
 open('/tmp/pa/gen/pa_block.js', 'w', encoding='utf8').write(s)
 print('ok', len(s.splitlines()), 'lineas; autocrear', len(auto))
+# --- 6. importación PA (carga2): regex del prefijo, re-listar y re-importar cada hora (ventanas nuevas de la copia continua)
+s = open('/tmp/pa/gen/pa_block.js', encoding='utf8').read()
+def r1(a, b, n=1):
+    global s
+    assert s.count(a) == n, (a, s.count(a)); s = s.replace(a, b)
+r1(r"it.name.match(/^EC\/(\w+)", r"it.name.match(/^PA\/(\w+)")
+r1("'importar.json'", "'importar_pa.json'", 5)
+r1("if (!est.carpetas || soloVer) {", "if (!est.carpetas || !est.carpetas.length || soloVer || !est.listado || Date.now() - Date.parse(est.listado) > 50 * 60000) {\n    est.listado = new Date().toISOString();")
+r1("if (!cfg.importado) { const ri", "const importarYa = !cfg.importadoPa || Date.now() - Date.parse(cfg.importadoPa) > 55 * 60000; // PA: re-importa cada hora lo nuevo de la copia\n        if (cfg.hastaHoy) { const hoy = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10); if (cfg.hasta < hoy) cfg.hasta = hoy; }\n        if (importarYa) { const ri")
+r1("importado: new Date().toISOString() }; await __qaEscribirJson('config.json', c3); cfg.importado = c3.importado; }", "importadoPa: new Date().toISOString() }; await __qaEscribirJson('config.json', c3); cfg.importadoPa = c3.importadoPa; }")
+r1("if (!cfg.importado) cfg.minutos", "if (!cfg.importadoPa) cfg.minutos")
+r1("for (const c of ['activo', 'cursor', 'hasta',", "for (const c of ['hastaHoy', 'activo', 'cursor', 'hasta',")
+open('/tmp/pa/gen/pa_block.js', 'w', encoding='utf8').write(s)
+print('carga2 ok')

@@ -13,3 +13,9 @@ Hilo "Abrir compañía de Panamá en QuickBooks". Pedido de Andrés: reconstruir
   - config por defecto `activo: false`: no hace nada hasta conectar el token y activar.
 - Prueba en seco: `node --check` OK; carga del módulo: 92 funciones, 0 duplicadas.
 - Reversa: apuntar `deploy/PUBLICAR_API.txt` a `deploy/api_magaya_partes_24dic/api_magaya_partes_24dic.zip`.
+
+## api_qbo_panama2_24dic.zip (24-dic 23:2xZ)
+- carga1 no importaba nada: la regex del listado seguía con `^EC\/` (y el timer marcó config.importado con 0 carpetas).
+- Ahora: regex `^PA\/`, estado `importar_pa.json`, marca `config.importadoPa`; re-lista y re-importa cada ~hora lo nuevo de la copia
+  (ventanas nuevas de magaya-archivo). `config.hastaHoy: true` mueve `hasta` a hoy (hora Panamá) en cada corrida.
+- Reversa: api_qbo_panama1_24dic.zip (o api_magaya_partes_24dic.zip).
