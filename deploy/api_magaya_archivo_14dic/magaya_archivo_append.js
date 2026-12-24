@@ -498,13 +498,31 @@ __appMA.http('magaya-archivo', {
         if (!m || !PROCS[m[2]] || (body.accion === 'cargar_pk' && m[2] !== 'PK')) return { status: 400, jsonBody: { error: 'ruta inválida o tipo sin cargador', tipos: Object.keys(PROCS) } };
         const b = __maCont().getBlockBlobClient(ruta);
         if (!(await b.exists())) return { status: 404, jsonBody: { error: 'no existe' } };
-        const xml = __gunzipMA(await b.downloadToBuffer()).toString('utf8');
+        let xml = __gunzipMA(await b.downloadToBuffer()).toString('utf8');
+        // Partes (24-dic): una página muy pesada pasa el límite de 230 s; con partes=N y parte=i (0..N-1) se carga solo
+        // el i-ésimo tramo de documentos de primer nivel, con la misma raíz. Sin partes, igual que antes.
+        const partes = Math.max(1, Math.min(50, Number(body.partes) || 1)), parte = Number(body.parte) || 0;
+        let docsTot = null;
+        if (partes > 1) {
+          const re = /<(\/?)([A-Za-z_][\w.:-]*)((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>/g;
+          let d = 0, st = -1, m, iniRaiz = -1, finRaiz = -1; const docs = [];
+          while ((m = re.exec(xml))) {
+            if (m[0].startsWith('<?') || m[0].startsWith('<!')) continue;
+            if (m[1] === '/') { if (d === 2 && st >= 0) { docs.push(xml.slice(st, m.index + m[0].length)); st = -1; } if (d === 1) finRaiz = m.index; d--; }
+            else if (m[4] !== '/') { d++; if (d === 1) iniRaiz = m.index + m[0].length; if (d === 2) st = m.index; }
+            else if (d === 1) docs.push(m[0]);
+          }
+          if (iniRaiz < 0 || finRaiz < 0) return { status: 422, jsonBody: { error: 'no se pudo partir el XML' } };
+          docsTot = docs.length;
+          const tam = Math.ceil(docs.length / partes);
+          xml = xml.slice(0, iniRaiz) + docs.slice(parte * tam, (parte + 1) * tam).join('') + xml.slice(finRaiz);
+        }
         const pool = await __poolSisMA();
         const r = await pool.request()
           .input('p_xml', __mssqlMA.NVarChar(__mssqlMA.MAX), xml)
           .input('p_oficina', __mssqlMA.NVarChar(10), (OFI[m[2]] || {})[m[1]] || m[1])
           .execute(PROCS[m[2]]);
-        return { jsonBody: { ok: true, ruta, proc: PROCS[m[2]], largo: xml.length, resultado: (r.recordset || [])[0] || null } };
+        return { jsonBody: { ok: true, ruta, proc: PROCS[m[2]], largo: xml.length, partes, parte, docs: docsTot, resultado: (r.recordset || [])[0] || null } };
       }
       if (body.accion === 'transaccion') {
         // Pide documentos sueltos por número (GetTransaction) para ver si existen; guarda el XML crudo en <OF>/<TIPO>/_sueltos/<numero>.xml.gz.
