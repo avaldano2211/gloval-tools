@@ -1,1 +1,1 @@
-deploy/api_qbo_panama_24dic/api_qbo_panama1_24dic.zip
+deploy/api_qbo_panama_24dic/api_qbo_panama2_24dic.zip
