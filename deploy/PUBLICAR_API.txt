@@ -1,1 +1,1 @@
-deploy/api_qbo_ec_clientes_23dic/api_qbo_ec_clientes8_23dic.zip
+deploy/api_magaya_partes_24dic/api_magaya_partes_24dic.zip
