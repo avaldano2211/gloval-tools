@@ -130,6 +130,113 @@ async function __qepArmar(qbo, b, email) {
   return { payload: p, cliente: cli.DisplayName, resumen: { monto, facturas, creditos, sin_aplicar: sinAplicar, lineas: Line.length } };
 }
 
+
+// ---- Cruce masivo (Andrés 25-dic 22:12Z: "aplica las facturas viejas para que no sea confuso") ----
+// Por cliente: cruza sus créditos sin aplicar (asientos/notas de crédito) con sus facturas abiertas, ambos con fecha <= hasta,
+// de lo más antiguo a lo más nuevo, con Payments de US$ 0 (no mueve dinero). Verifica que el saldo del cliente no cambie.
+// Estado/cursor en blob qbo-ecuador/pagos/cruce/estado.json; cada pago creado en pagos/cruce/log.jsonl (para revertir).
+// POST con x-gloval-system-key: { accion:'cruzar_lote', hasta, segundos?, soloVer?, clientes?:[ids], reiniciar? }
+//                               { accion:'cruzar_revertir', ids:[paymentIds] }  { accion:'cruzar_estado' }
+async function __qepJsonLeer(ruta) { try { const b = __qeCont().getBlockBlobClient(ruta); if (!(await b.exists())) return null; return JSON.parse((await b.downloadToBuffer()).toString('utf8')); } catch { return null; } }
+async function __qepJsonPoner(ruta, v) { const s = JSON.stringify(v); await __qeCont().getBlockBlobClient(ruta).upload(s, Buffer.byteLength(s), { blobHTTPHeaders: { blobContentType: 'application/json' } }); }
+async function __qepAppend(ruta, filas) {
+  if (!filas.length) return;
+  const b = __qeCont().getAppendBlobClient(ruta); await b.createIfNotExists();
+  const s = filas.map((x) => JSON.stringify(x)).join('\n') + '\n'; await b.appendBlock(s, Buffer.byteLength(s));
+}
+// Reparto FIFO créditos -> facturas. Devuelve trozos balanceados (≤ 120 líneas) [{fecha, lineas:[{tipo,id,monto}]}].
+function __qepPlanCruce(docs, hasta) {
+  const fac = docs.filter((d) => d.tipo === 'Invoice' && d.saldo > 0 && String(d.fecha) <= hasta).map((d) => ({ ...d, r: d.saldo }));
+  const cre = docs.filter((d) => (d.tipo === 'JournalEntry' || d.tipo === 'CreditMemo') && d.saldo < 0 && String(d.fecha) <= hasta).map((d) => ({ ...d, r: -d.saldo }));
+  const asig = []; let i = 0, j = 0;
+  while (i < fac.length && j < cre.length) {
+    const m = __qepR2(Math.min(fac[i].r, cre[j].r));
+    if (m > 0) asig.push({ f: fac[i], c: cre[j], m });
+    fac[i].r = __qepR2(fac[i].r - m); cre[j].r = __qepR2(cre[j].r - m);
+    if (fac[i].r < 0.005) i++; if (cre[j].r < 0.005) j++;
+  }
+  const trozos = []; let cur = null;
+  const cerrar = () => { if (cur) { trozos.push({ fecha: cur.fecha, lineas: [...cur.m.values()] }); cur = null; } };
+  for (const a of asig) {
+    if (!cur) cur = { m: new Map(), fecha: '' };
+    for (const [d, t] of [[a.f, 'Invoice'], [a.c, a.c.tipo]]) {
+      const k = `${t}|${d.id}`; const x = cur.m.get(k) || { tipo: t, id: d.id, monto: 0 }; x.monto = __qepR2(x.monto + a.m); cur.m.set(k, x);
+      if (String(d.fecha) > cur.fecha) cur.fecha = String(d.fecha);
+    }
+    if (cur.m.size >= 120) cerrar();
+  }
+  cerrar();
+  return { trozos, total: __qepR2(asig.reduce((t, a) => t + a.m, 0)) };
+}
+async function __qepCruzarCliente(qbo, c, hasta, soloVer) {
+  const docs = await __qepAbiertos(qbo, c.id);
+  const { trozos, total } = __qepPlanCruce(docs, hasta);
+  if (!trozos.length) return { id: c.id, total: 0, pagos: [] };
+  if (soloVer) return { id: c.id, nombre: c.nombre, total, trozos: trozos.length, lineas: trozos.reduce((t, x) => t + x.lineas.length, 0) };
+  const antes = __qepR2((await qbo.query(`select Id, Balance from Customer where Id = '${c.id}'`))[0]?.Balance);
+  const pagos = [];
+  for (const [n, t] of trozos.entries()) {
+    const p = { TxnDate: t.fecha, CustomerRef: { value: c.id }, TotalAmt: 0, CurrencyRef: { value: 'USD' },
+      PrivateNote: `Gloval One · cruce automático de créditos con facturas (25-dic-2026, hasta ${hasta}) · reversa: borrar este pago`,
+      Line: t.lineas.map((l) => ({ Amount: l.monto, LinkedTxn: [{ TxnId: l.id, TxnType: l.tipo }] })) };
+    const r = await qbo.create('Payment', p, `cruce-${c.id}-${hasta}-${n}-${t.lineas.length}`);
+    pagos.push(String(r.Id));
+    await __qepAppend('pagos/cruce/log.jsonl', [{ t: new Date().toISOString(), cliente: c.id, nombre: c.nombre, pago: String(r.Id), fecha: t.fecha, lineas: t.lineas }]);
+  }
+  const despues = __qepR2((await qbo.query(`select Id, Balance from Customer where Id = '${c.id}'`))[0]?.Balance);
+  return { id: c.id, nombre: c.nombre, total, pagos, antes, despues, igual: Math.abs(antes - despues) < 0.005 };
+}
+async function __qepCruzarLote(b) {
+  const hasta = String(b.hasta || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(hasta)) throw new Error('hasta (YYYY-MM-DD) es obligatorio');
+  const t0 = Date.now(); const lim = Math.min(Number(b.segundos) || 200, 250) * 1000;
+  const qbo = new __QeQbo(await __qeConectar());
+  const soloVer = !!b.soloVer || !__qepEscribe();
+  const ruta = `pagos/cruce/estado_${hasta}${soloVer ? '_prueba' : ''}.json`;
+  let st = b.reiniciar ? null : await __qepJsonLeer(ruta);
+  if (!st) st = { hasta, ultimoId: 0, clientes: 0, conCruce: 0, cruzado: 0, pagos: 0, errores: [], descuadres: [], fin: false };
+  let lista;
+  if (Array.isArray(b.clientes) && b.clientes.length) {
+    lista = (await qbo.query(`select Id, DisplayName, CurrencyRef from Customer where Id in (${b.clientes.map((x) => `'${String(x).replace(/\D/g, '')}'`).join(',')})`));
+  } else {
+    if (st.fin) return { ...st, soloVer };
+    lista = await qbo.query(`select Id, DisplayName, CurrencyRef from Customer where Active in (true, false)`);
+    lista = lista.filter((c) => Number(c.Id) > st.ultimoId).sort((a, b2) => Number(a.Id) - Number(b2.Id));
+  }
+  const det = [];
+  for (const c0 of lista) {
+    if (Date.now() - t0 > lim) break;
+    const c = { id: String(c0.Id), nombre: c0.DisplayName };
+    if (st.descuadres.length) break; // si algo cambió el saldo de un cliente, se para todo
+    if ((c0.CurrencyRef?.value || 'USD') === 'USD') {
+      try {
+        const r = await __qepCruzarCliente(qbo, c, hasta, soloVer);
+        if (r.total > 0) { st.conCruce++; st.cruzado = __qepR2(st.cruzado + r.total); st.pagos += (r.pagos || []).length; det.push(r); }
+        if (r.igual === false) st.descuadres.push({ id: c.id, nombre: c.nombre, antes: r.antes, despues: r.despues, pagos: r.pagos });
+      } catch (e) { st.errores.push({ id: c.id, nombre: c.nombre, error: String(e?.message || e).slice(0, 300) }); if (st.errores.length > 200) st.errores.shift(); }
+    }
+    st.clientes++;
+    if (!(Array.isArray(b.clientes) && b.clientes.length)) st.ultimoId = Number(c.id);
+  }
+  if (!(Array.isArray(b.clientes) && b.clientes.length)) {
+    if (!lista.length || Number(lista[lista.length - 1].Id) <= st.ultimoId) st.fin = !st.descuadres.length;
+    await __qepJsonPoner(ruta, st);
+  }
+  return { ...st, soloVer, detalle: det.slice(0, 50), llamadas: qbo.llamadas, ms: Date.now() - t0 };
+}
+async function __qepCruzarRevertir(b) {
+  const qbo = new __QeQbo(await __qeConectar());
+  const out = [];
+  for (const id of (b.ids || []).map((x) => String(x).replace(/\D/g, '')).filter(Boolean)) {
+    const q = await qbo.query(`select Id, SyncToken, PrivateNote from Payment where Id = '${id}'`);
+    if (!q[0]) { out.push({ id, ok: false, error: 'no existe' }); continue; }
+    if (!String(q[0].PrivateNote || '').startsWith('Gloval One · cruce')) { out.push({ id, ok: false, error: 'no es un cruce de Gloval One' }); continue; }
+    await qbo.http('POST', 'payment', { operation: 'delete' }, { Id: q[0].Id, SyncToken: q[0].SyncToken });
+    out.push({ id, ok: true });
+  }
+  return { revertidos: out };
+}
+
 __appQE.http('qbo-ec-pagos', {
   route: 'api/qbo-ec-pagos', methods: ['POST', 'OPTIONS'], authLevel: 'anonymous',
   handler: async (req, context) => {
@@ -137,6 +244,14 @@ __appQE.http('qbo-ec-pagos', {
     if (req.method === 'OPTIONS') return { status: 204, headers };
     let email = '';
     try {
+      const k = process.env.FN_SYSTEM_KEY;
+      if (k && req.headers.get('x-gloval-system-key') === k) {
+        const b = await req.json().catch(() => ({}));
+        if (b?.accion === 'cruzar_lote') return { status: 200, headers, jsonBody: await __qepCruzarLote(b) };
+        if (b?.accion === 'cruzar_revertir') return { status: 200, headers, jsonBody: await __qepCruzarRevertir(b) };
+        if (b?.accion === 'cruzar_estado') return { status: 200, headers, jsonBody: (await __qepJsonLeer(`pagos/cruce/estado_${String(b.hasta || '')}.json`)) || {} };
+        return { status: 400, headers, jsonBody: { error: 'Acción de sistema desconocida' } };
+      }
       const u = await userFromToken(req.headers.get('authorization') ?? undefined);
       email = String(u?.email || '').toLowerCase();
       if (!email) return { status: 401, headers, jsonBody: { error: 'Sesión inválida' } };

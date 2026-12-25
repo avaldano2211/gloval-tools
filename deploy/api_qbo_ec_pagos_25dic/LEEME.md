@@ -19,3 +19,9 @@ Reversa: apuntar PUBLICAR_API.txt a deploy/api_qbo_multi_25dic/api_qbo_multi3_25
 pagos2 (25-dic 22:1xZ, Andrés eligió "Ya, solo para cruzar créditos"): escritura ENCENDIDA por defecto
 (QBO_EC_PAGOS_ESCRIBIR = '0' la apaga sin publicar). Cobros con dinero siguen solo desde QBO_EC_PAGOS_DESDE (2027-01-01).
 api_qbo_ec_pagos2_25dic.zip = multi3 + bloque actual. Reversa: api_qbo_ec_pagos_25dic.zip (escritura apagada).
+
+pagos3 (25-dic 22:2xZ, Andrés: "aplica las facturas viejas"): acciones de sistema (x-gloval-system-key, vía n8n 9awz6D6K3fUqmnJ5
+body {ruta:'qbo-ec-pagos', accion:...}): cruzar_lote {hasta, segundos, soloVer, clientes?, reiniciar?} cruza por cliente créditos
+y facturas con fecha <= hasta (FIFO, Payments de US$ 0; verifica saldo del cliente antes/después y para si cambia);
+cruzar_revertir {ids}; cruzar_estado {hasta}. Log de pagos creados: blob qbo-ecuador/pagos/cruce/log.jsonl.
+Reversa del API: api_qbo_ec_pagos2_25dic.zip. Reversa de los cruces: cruzar_revertir con los ids del log.
