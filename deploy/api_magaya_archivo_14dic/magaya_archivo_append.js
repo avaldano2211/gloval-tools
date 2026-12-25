@@ -524,6 +524,53 @@ __appMA.http('magaya-archivo', {
           .execute(PROCS[m[2]]);
         return { jsonBody: { ok: true, ruta, proc: PROCS[m[2]], largo: xml.length, partes, parte, docs: docsTot, resultado: (r.recordset || [])[0] || null } };
       }
+      if (body.accion === 'esquema') {
+        // Solo lectura: columnas de tablas (nombres simples) para armar el cotejo.
+        const tablas = (Array.isArray(body.tablas) ? body.tablas : []).map(String).filter((t) => /^[a-z_][a-z0-9_]{1,80}$/i.test(t)).slice(0, 20);
+        const pool = await __poolSisMA();
+        const r = await pool.request().input('p', __mssqlMA.NVarChar(__mssqlMA.MAX), JSON.stringify(tablas))
+          .query("SELECT t.name AS tabla, c.name AS columna, ty.name AS tipo FROM sys.tables t JOIN sys.columns c ON c.object_id = t.object_id JOIN sys.types ty ON ty.user_type_id = c.user_type_id WHERE t.name IN (SELECT value FROM OPENJSON(@p)) ORDER BY t.name, c.column_id");
+        const out = {}; for (const f of r.recordset || []) (out[f.tabla] = out[f.tabla] || []).push(f.columna + ':' + f.tipo);
+        return { jsonBody: { ok: true, tablas: out } };
+      }
+      if (body.accion === 'cotejo') {
+        // 25-dic (Andrés: "revisa que todo lo de Magaya esté cargado en Gloval 1"): GUIDs de los manifest del archivo
+        // (<OF>/<TIPO>/<prefijo>) contra la tabla de Gloval One del tipo. Solo lectura. Devuelve conteos y los que faltan.
+        const of = String(body.oficina || ''), tipo = String(body.tipo || ''), sub = String(body.prefijo || '');
+        const OF3 = { US: 'USA', EC: 'ECU', PA: 'PAN', PE: 'PER' };
+        const CHK = {
+          SH: "EXISTS (SELECT 1 FROM dbo.emb_houses h WHERE h.magaya_oficina = @of AND h.magaya_guid = j.g) OR EXISTS (SELECT 1 FROM dbo.emb_carpetas c WHERE c.magaya_oficina = @of AND c.magaya_guid = j.g)",
+          PK: "EXISTS (SELECT 1 FROM dbo.pickups k WHERE k.oficina = @of3 AND k.magaya_guid = j.g)",
+          CR: "EXISTS (SELECT 1 FROM dbo.magaya_cr_archivo k WHERE k.cr_guid = j.g)",
+          IN: "EXISTS (SELECT 1 FROM dbo.emb_cargos k WHERE k.magaya_doc_guid = j.g)",
+          BI: "EXISTS (SELECT 1 FROM dbo.emb_cargos k WHERE k.magaya_doc_guid = j.g)",
+        };
+        if (body.condicion && /^[\w\s.=@()'<>,%:-]+$/.test(String(body.condicion)) && !/;|--|\b(insert|update|delete|drop|alter|exec|create|grant|truncate|merge)\b/i.test(String(body.condicion))) CHK[tipo] = String(body.condicion);
+        if (!__MA.oficinas[of] || !CHK[tipo]) return { status: 400, jsonBody: { error: 'oficina y tipo (SH, PK, CR, IN, BI; otro con condicion)', tipos: Object.keys(CHK) } };
+        const c = __maCont(), docs = new Map(); let manifests = 0;
+        const t0 = Date.now();
+        for await (const it of c.listBlobsFlat({ prefix: `${of}/${tipo}/${sub}` })) {
+          if (!it.name.endsWith('/manifest.json')) continue;
+          const mj = await __maGetJson(it.name); manifests++;
+          const carpeta = it.name.slice(0, -'manifest.json'.length);
+          for (const d of (mj && mj.lista) || []) if (d.g) docs.set(d.g, { g: d.g, n: d.n, c: d.c, p: carpeta + d.p });
+          if (Date.now() - t0 > 150000) return { status: 413, jsonBody: { error: 'demasiado grande: usar un prefijo más chico (año o año/año-mes)', manifests } };
+        }
+        const lista = [...docs.values()], faltan = [];
+        const pool = await __poolSisMA();
+        for (let i = 0; i < lista.length; i += 4000) {
+          const trozo = lista.slice(i, i + 4000).map((d) => d.g);
+          const r = await pool.request().input('p', __mssqlMA.NVarChar(__mssqlMA.MAX), JSON.stringify(trozo))
+            .input('of', __mssqlMA.NVarChar(10), of).input('of3', __mssqlMA.NVarChar(10), OF3[of])
+            .query(`SELECT j.g FROM OPENJSON(@p) WITH (g NVARCHAR(80) '$') j WHERE NOT (${CHK[tipo]})`);
+          for (const f of r.recordset || []) faltan.push(docs.get(f.g));
+        }
+        const porAnio = {}; for (const d of lista) { const y = (d.p.split('/')[2]) || '?'; (porAnio[y] = porAnio[y] || { archivo: 0, faltan: 0 }).archivo++; }
+        for (const d of faltan) porAnio[d.p.split('/')[2] || '?'].faltan++;
+        const paginas = [...new Set(faltan.map((d) => d.p))];
+        const max = Math.min(Number(body.max) || 100, 1000);
+        return { jsonBody: { ok: true, oficina: of, tipo, prefijo: sub, manifests, archivo: lista.length, faltan: faltan.length, por_anio: porAnio, paginas_con_faltantes: paginas.length, paginas: paginas.slice(0, 300), muestra: faltan.slice(0, max) } };
+      }
       if (body.accion === 'transaccion') {
         // Pide documentos sueltos por número (GetTransaction) para ver si existen; guarda el XML crudo en <OF>/<TIPO>/_sueltos/<numero>.xml.gz.
         const of = String(body.oficina || ''), tipo = String(body.tipo || '');
