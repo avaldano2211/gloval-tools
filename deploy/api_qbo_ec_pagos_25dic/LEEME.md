@@ -27,3 +27,5 @@ cruzar_revertir {ids}; cruzar_estado {hasta}. Log de pagos creados: blob qbo-ecu
 Reversa del API: api_qbo_ec_pagos2_25dic.zip. Reversa de los cruces: cruzar_revertir con los ids del log.
 
 pagos4 (25-dic 22:2xZ): arreglo "Property CurrencyRef not found for Entity Customer" (consultas con select *) + lectura (config/clientes/cliente) con system key para pruebas. Reversa: api_qbo_ec_pagos3_25dic.zip.
+
+pagos5 (25-dic 22:3xZ): un asiento con varias líneas de C/C (el reporte lo trae en varias filas con el mismo id) se suma en un solo documento (antes la pantalla lo mostraba repetido y "registrar" rechazaba montos). Reversa: api_qbo_ec_pagos4_25dic.zip.

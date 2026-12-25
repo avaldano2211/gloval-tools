@@ -50,12 +50,18 @@ async function __qepAbiertos(qbo, clienteId) {
       const tipo = __qepTipo(cd[iT]?.value); const id = cd[iT]?.id;
       if (!tipo || !id) continue;
       const saldo = __qepR2(cd[iS]?.value);
-      if (Math.abs(saldo) < 0.005) continue;
-      docs.push({ tipo, id: String(id), numero: cd[iN]?.value || '', fecha: cd[iF]?.value || null, vence: (iV >= 0 && cd[iV]?.value) || null,
-        total: __qepR2(cd[iA]?.value), saldo });
+      const k = `${tipo}|${id}`;
+      // Un asiento con varias líneas de C/C sale como varias filas del reporte: se suman en un solo documento.
+      const ya = porClave.get(k);
+      if (ya) { ya.saldo = __qepR2(ya.saldo + saldo); ya.total = __qepR2(ya.total + __qepR2(cd[iA]?.value)); continue; }
+      const d = { tipo, id: String(id), numero: cd[iN]?.value || '', fecha: cd[iF]?.value || null, vence: (iV >= 0 && cd[iV]?.value) || null,
+        total: __qepR2(cd[iA]?.value), saldo };
+      porClave.set(k, d); docs0.push(d);
     }
   };
+  const porClave = new Map(); const docs0 = [];
   rec(rep?.Rows?.Row);
+  for (const d of docs0) if (Math.abs(d.saldo) >= 0.005) docs.push(d);
   docs.sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)) || Number(a.id) - Number(b.id));
   return docs;
 }
