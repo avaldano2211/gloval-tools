@@ -5,4 +5,5 @@ Token: usa __qeConectar/__qpConectar/__qaConectar (los de los cargadores): no ha
 Pausar: TIMERS_PAUSADOS += qbo-multi--cada-10-min  (o QBO_MULTI_OFF=1).
 Front que lo usa: GES 01ed60a (filtra todas las consultas por realm_id).
 Reversa: apuntar deploy/PUBLICAR_API.txt a deploy/api_magaya_wr_orch_25dic/api_magaya_wr_orch_25dic.zip
+multi2 (20:46Z): números en notación científica a 8 decimales + documento por documento si una tanda falla (QBO Perú daba "Error converting nvarchar to decimal"). Reversa de multi2 = api_qbo_multi_25dic.zip.
 (los datos copiados quedan en qbo_* con su realm_id; no molestan a USA con el front 01ed60a).

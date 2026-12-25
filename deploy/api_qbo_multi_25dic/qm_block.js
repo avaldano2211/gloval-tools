@@ -51,7 +51,19 @@ async function __qmEspacio(ctx) {
   const usado = Number(x.usado_mb) || 0, max = Number(x.max_mb) || 0;
   return { usado_mb: usado, max_mb: max, pct: max ? Math.round((usado / max) * 1000) / 10 : null };
 }
-const __qmSinRaw = (d) => ({ ...d, raw_json: null });
+// Números que SQL no convierte: JSON escribe 1e-7 o 1e+21 en notación científica ("Error converting nvarchar to decimal",
+// visto en QBO Perú). Se redondean a 8 decimales; lo menor a 0.000001 queda 0 y lo enorme queda null.
+function __qmNum(v) {
+  if (typeof v === 'number') {
+    if (!Number.isFinite(v) || Math.abs(v) >= 1e11) return null;
+    if (Math.abs(v) < 1e-6) return 0;
+    return Math.round(v * 1e8) / 1e8;
+  }
+  if (Array.isArray(v)) return v.map(__qmNum);
+  if (v && typeof v === 'object') { const o = {}; for (const [k, x] of Object.entries(v)) o[k] = __qmNum(x); return o; }
+  return v;
+}
+const __qmSinRaw = (d) => __qmNum({ ...d, raw_json: null });
 
 async function __qmSync(key, opts = {}) {
   init_client(); init_parse();
@@ -92,7 +104,19 @@ async function __qmSync(key, opts = {}) {
     let nDocs = 0;
     const anotar = (rows) => { for (const d of rows) if (d.txn_date && d.txn_date >= desde) meses.add(d.txn_date.slice(0, 7)); };
     const enPeriodo = (d) => d.deleted || (d.txn_date !== null && d.txn_date >= desde);
-    const guardar = async (rows) => { for (const t of enTandas(rows, 200)) nDocs += await proc(ctx, 'qbo_upsert_docs', { realm, json: JSON.stringify(t) }); };
+    const fallidos = [];
+    // Si una tanda falla, se reintenta documento por documento y se saltan (y anotan) los que SQL rechaza.
+    const guardar = async (rows) => {
+      for (const t of enTandas(rows, 200)) {
+        try { nDocs += await proc(ctx, 'qbo_upsert_docs', { realm, json: JSON.stringify(t) }); }
+        catch (e) {
+          for (const d of t) {
+            try { nDocs += await proc(ctx, 'qbo_upsert_docs', { realm, json: JSON.stringify([d]) }); }
+            catch (e2) { fallidos.push(`${d.txn_type} ${d.id}: ${String(e2?.message || e2).slice(0, 120)}`); }
+          }
+        }
+      }
+    };
     if (completo) {
       for (const t of DOC_TYPES) {
         const rows = (await __qmQueryAll(emp, conn, t, `TxnDate >= '${desde}'`)).map((d) => __qmSinRaw(docRow(t, d))).filter(enPeriodo);
@@ -113,7 +137,9 @@ async function __qmSync(key, opts = {}) {
         anotar(rows); await guardar(rows);
       }
     }
-    await proc(ctx, 'qbo_set_sync_state', { realm, entity: 'docs', env: 'production', ok: true, cdc_at: inicio, rows: nDocs });
+    if (fallidos.length) console.log('[qbo-multi] docs rechazados', key, fallidos.length, JSON.stringify(fallidos.slice(0, 20)));
+    await proc(ctx, 'qbo_set_sync_state', { realm, entity: 'docs', env: 'production', ok: true, cdc_at: inicio, rows: nDocs,
+      error: fallidos.length ? `${fallidos.length} documentos rechazados: ${fallidos.slice(0, 5).join(' | ')}`.slice(0, 2000) : null });
     // libro mayor
     const todosMeses = mesesEntre(desde, hoy);
     const glMeses = completo ? todosMeses : todosMeses.filter((m) => meses.has(m) || m === hoy.slice(0, 7));
@@ -136,7 +162,7 @@ async function __qmSync(key, opts = {}) {
       await proc(ctx, 'qbo_save_report', { realm, report, period_key: 'ultimo', start: hoy, end: hoy, json: JSON.stringify(rep) });
     }
     await proc(ctx, 'qbo_set_sync_state', { realm, entity: 'reports', env: 'production', ok: true, rows: 4 });
-    const res = { ok: true, empresa: key, realm, completo, catalogos: nCat, documentos: nDocs, meses_libro_mayor: glMeses.length, segundos: Math.round((Date.now() - inicio.getTime()) / 1e3) };
+    const res = { ok: true, empresa: key, realm, completo, catalogos: nCat, documentos: nDocs, rechazados: fallidos.length, ejemplos_rechazados: fallidos.slice(0, 10), meses_libro_mayor: glMeses.length, segundos: Math.round((Date.now() - inicio.getTime()) / 1e3) };
     console.log('[qbo-multi]', JSON.stringify(res));
     return res;
   } catch (e) {
