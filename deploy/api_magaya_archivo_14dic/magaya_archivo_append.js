@@ -491,7 +491,7 @@ __appMA.http('magaya-archivo', {
       }
       if (body.accion === 'cargar' || body.accion === 'cargar_pk') {
         // Carga UNA página del archivo en Gloval One con el proc del tipo (idempotentes, upsert por oficina+GUID).
-        const PROCS = { PK: 'dbo.job_pickup_importar_magaya_xml', SH: 'dbo.job_emb_importar_magaya_xml', IN: 'dbo.job_emb_cargos_importar_magaya_xml', BI: 'dbo.job_emb_cargos_importar_magaya_xml', CR: 'dbo.job_cr_items_importar_magaya_xml' };
+        const PROCS = { PK: 'dbo.job_pickup_importar_magaya_xml', SH: 'dbo.job_emb_importar_magaya_xml', IN: 'dbo.job_emb_cargos_importar_magaya_xml', BI: 'dbo.job_emb_cargos_importar_magaya_xml', CR: 'dbo.job_cr_items_importar_magaya_xml', WH: 'dbo.job_wr_archivo_importar_magaya_xml' }; // WH (25-dic): histórico aparte, sin triggers, solo GUID que faltan en magaya_warehouse_receipts
         const OFI = { CR: { US: 'USA' } }; // el proc de CR usa 'USA'
         const ruta = String(body.ruta || '');
         const m = ruta.match(/^(US|EC|PA|PE)\/([A-Z]{2})\/\d{4}\/[\d-]+_[\d-]+\/p\d{4}\.xml\.gz$/);
