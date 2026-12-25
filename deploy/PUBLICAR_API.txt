@@ -1,1 +1,1 @@
-deploy/api_magaya_cotejo_25dic/api_magaya_cotejo_25dic.zip
+deploy/api_magaya_wr_25dic/api_magaya_wr_25dic.zip
