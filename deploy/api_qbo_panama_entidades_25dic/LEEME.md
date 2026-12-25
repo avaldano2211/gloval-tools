@@ -18,3 +18,9 @@ Pedido de Andrés: "replica todos los clientes y proveedores con su información
   pone los GUID en config.rehacer (el timer borra el objeto QBO y sus asientos).
 - Caso que lo motivó: cheque 1954 (2-nov-2026) está dos veces; la versión a "JESSICA SANTAMARIA" (vendedora) se borró en Magaya.
 - Reversa del API: volver PUBLICAR_API.txt a `api_qbo_panama_entidades_25dic.zip`.
+
+## api_qbo_panama_diario_25dic.zip (25-dic, sobre api_qbo_panama_borrados_25dic.zip)
+- Agrega `pa_ref.js` (QBO-PA-ENTIDADES-REFRESCAR) después de `===== fin QBO-PA-BORRADOS =====`.
+- `POST /api/qbo-panama-entidades-refrescar {}`: GetEntities de Magaya PA -> magaya-archivo `PA/_entidades/<hoy>.xml.gz` (no toca _estado).
+- Lo usa el n8n diario de Panamá (Andrés: "actualizar todos los días hasta el 31 de diciembre").
+- Reversa del API: volver PUBLICAR_API.txt a `api_qbo_panama_borrados_25dic.zip`.
