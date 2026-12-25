@@ -6,7 +6,7 @@
 // facturas con saldo y créditos sin aplicar (asientos TRANSF-/CRUCE- que dejó el cargador de Magaya, notas de crédito).
 // Seguridad:
 //  - Solo QBO_EC_PAGOS_EMAILS (Andrés y Cindy por defecto).
-//  - Escribe SOLO si QBO_EC_PAGOS_ESCRIBIR = '1'. Si no, todo es simulación (devuelve el Payment que crearía).
+//  - Escribe salvo QBO_EC_PAGOS_ESCRIBIR = '0' (pagos2, 25-dic). Con '0', todo es simulación.
 //  - Un pago con dinero (monto > 0) solo con fecha >= QBO_EC_PAGOS_DESDE (2027-01-01): hasta el 31-dic los cobros entran
 //    desde Magaya y registrarlos aquí los duplicaría. Cruzar créditos con facturas (monto 0) no mueve dinero.
 //  - Antes de escribir vuelve a leer lo abierto del cliente y rechaza montos mayores al saldo de cada documento.
@@ -14,7 +14,9 @@
 // POST /api/qbo-ec-pagos { accion: 'config' | 'clientes' | 'cliente' | 'registrar' | 'recientes', ... }
 const __QEP_EMAILS = (process.env.QBO_EC_PAGOS_EMAILS || 'avaldano@glovalgroup.com,cindy@glovalecuador.com')
   .split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
-const __qepEscribe = () => String(process.env.QBO_EC_PAGOS_ESCRIBIR || '') === '1';
+// 25-dic 22:11Z Andrés eligió encender la escritura ya (cruzar créditos; cobros con dinero siguen desde QBO_EC_PAGOS_DESDE).
+// Para apagarla sin publicar: app setting QBO_EC_PAGOS_ESCRIBIR = '0'.
+const __qepEscribe = () => String(process.env.QBO_EC_PAGOS_ESCRIBIR ?? '1') !== '0';
 const __qepDesde = () => String(process.env.QBO_EC_PAGOS_DESDE || '2027-01-01');
 const __qepR2 = (x) => Math.round(Number(x || 0) * 100) / 100;
 const __qepHoy = () => new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10); // Guayaquil UTC-5

@@ -15,3 +15,7 @@ Seguridad (app settings):
 - Bitácora: blob qbo-ecuador/pagos/log/<fecha>.jsonl.
 
 Reversa: apuntar PUBLICAR_API.txt a deploy/api_qbo_multi_25dic/api_qbo_multi3_25dic.zip
+
+pagos2 (25-dic 22:1xZ, Andrés eligió "Ya, solo para cruzar créditos"): escritura ENCENDIDA por defecto
+(QBO_EC_PAGOS_ESCRIBIR = '0' la apaga sin publicar). Cobros con dinero siguen solo desde QBO_EC_PAGOS_DESDE (2027-01-01).
+api_qbo_ec_pagos2_25dic.zip = multi3 + bloque actual. Reversa: api_qbo_ec_pagos_25dic.zip (escritura apagada).
