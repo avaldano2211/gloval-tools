@@ -1,1 +1,1 @@
-deploy/api_qbo_panama_diario_25dic/api_qbo_panama_diario2_25dic.zip
+deploy/api_magaya_wr_orch_25dic/api_magaya_wr_orch_25dic.zip
