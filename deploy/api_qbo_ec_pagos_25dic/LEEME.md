@@ -25,3 +25,5 @@ body {ruta:'qbo-ec-pagos', accion:...}): cruzar_lote {hasta, segundos, soloVer, 
 y facturas con fecha <= hasta (FIFO, Payments de US$ 0; verifica saldo del cliente antes/después y para si cambia);
 cruzar_revertir {ids}; cruzar_estado {hasta}. Log de pagos creados: blob qbo-ecuador/pagos/cruce/log.jsonl.
 Reversa del API: api_qbo_ec_pagos2_25dic.zip. Reversa de los cruces: cruzar_revertir con los ids del log.
+
+pagos4 (25-dic 22:2xZ): arreglo "Property CurrencyRef not found for Entity Customer" (consultas con select *) + lectura (config/clientes/cliente) con system key para pruebas. Reversa: api_qbo_ec_pagos3_25dic.zip.

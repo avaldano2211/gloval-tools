@@ -63,9 +63,9 @@ async function __qepAbiertos(qbo, clienteId) {
 async function __qepConfig(qbo) {
   if (__qepCfgCache && Date.now() - __qepCfgCache.t < 30 * 6e4) return __qepCfgCache.d;
   const [bancos, fondos, metodos] = await Promise.all([
-    qbo.query("select Id, Name, AcctNum, CurrencyRef from Account where Active = true and AccountType = 'Bank'"),
-    qbo.query("select Id, Name, AcctNum, CurrencyRef from Account where Active = true and AccountSubType = 'UndepositedFunds'"),
-    qbo.query('select Id, Name from PaymentMethod where Active = true'),
+    qbo.query("select * from Account where Active = true and AccountType = 'Bank'"),
+    qbo.query("select * from Account where Active = true and AccountSubType = 'UndepositedFunds'"),
+    qbo.query('select * from PaymentMethod where Active = true'),
   ]);
   const cta = (a) => ({ id: String(a.Id), nombre: a.Name, numero: a.AcctNum || '', moneda: a.CurrencyRef?.value || 'USD' });
   const d = { bancos: [...fondos.map(cta), ...bancos.map(cta).sort((a, b) => a.nombre.localeCompare(b.nombre))],
@@ -91,7 +91,7 @@ async function __qepArmar(qbo, b, email) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) throw new Error('Fecha inválida');
   const monto = __qepR2(b.monto);
   if (!(monto >= 0)) throw new Error('Monto inválido');
-  const cli = (await qbo.query(`select Id, DisplayName, CurrencyRef, Active from Customer where Id = '${clienteId}'`))[0];
+  const cli = (await qbo.query(`select * from Customer where Id = '${clienteId}'`))[0];
   if (!cli) throw new Error('El cliente no existe en QuickBooks Ecuador');
   if ((cli.CurrencyRef?.value || 'USD') !== 'USD') throw new Error(`El cliente factura en ${cli.CurrencyRef?.value}: esta pantalla solo registra pagos en USD`);
   const abiertos = await __qepAbiertos(qbo, clienteId);
@@ -197,10 +197,10 @@ async function __qepCruzarLote(b) {
   if (!st) st = { hasta, ultimoId: 0, clientes: 0, conCruce: 0, cruzado: 0, pagos: 0, errores: [], descuadres: [], fin: false };
   let lista;
   if (Array.isArray(b.clientes) && b.clientes.length) {
-    lista = (await qbo.query(`select Id, DisplayName, CurrencyRef from Customer where Id in (${b.clientes.map((x) => `'${String(x).replace(/\D/g, '')}'`).join(',')})`));
+    lista = (await qbo.query(`select * from Customer where Id in (${b.clientes.map((x) => `'${String(x).replace(/\D/g, '')}'`).join(',')})`));
   } else {
     if (st.fin) return { ...st, soloVer };
-    lista = await qbo.query(`select Id, DisplayName, CurrencyRef from Customer where Active in (true, false)`);
+    lista = await qbo.query(`select * from Customer where Active in (true, false)`);
     lista = lista.filter((c) => Number(c.Id) > st.ultimoId).sort((a, b2) => Number(a.Id) - Number(b2.Id));
   }
   const det = [];
@@ -228,7 +228,7 @@ async function __qepCruzarRevertir(b) {
   const qbo = new __QeQbo(await __qeConectar());
   const out = [];
   for (const id of (b.ids || []).map((x) => String(x).replace(/\D/g, '')).filter(Boolean)) {
-    const q = await qbo.query(`select Id, SyncToken, PrivateNote from Payment where Id = '${id}'`);
+    const q = await qbo.query(`select * from Payment where Id = '${id}'`);
     if (!q[0]) { out.push({ id, ok: false, error: 'no existe' }); continue; }
     if (!String(q[0].PrivateNote || '').startsWith('Gloval One · cruce')) { out.push({ id, ok: false, error: 'no es un cruce de Gloval One' }); continue; }
     await qbo.http('POST', 'payment', { operation: 'delete' }, { Id: q[0].Id, SyncToken: q[0].SyncToken });
@@ -250,13 +250,16 @@ __appQE.http('qbo-ec-pagos', {
         if (b?.accion === 'cruzar_lote') return { status: 200, headers, jsonBody: await __qepCruzarLote(b) };
         if (b?.accion === 'cruzar_revertir') return { status: 200, headers, jsonBody: await __qepCruzarRevertir(b) };
         if (b?.accion === 'cruzar_estado') return { status: 200, headers, jsonBody: (await __qepJsonLeer(`pagos/cruce/estado_${String(b.hasta || '')}.json`)) || {} };
-        return { status: 400, headers, jsonBody: { error: 'Acción de sistema desconocida' } };
+        if (!['config', 'clientes', 'cliente'].includes(String(b?.accion))) return { status: 400, headers, jsonBody: { error: 'Acción de sistema desconocida' } };
+        req.__qepBody = b; email = 'sistema'; // pruebas de lectura con la llave del sistema
       }
-      const u = await userFromToken(req.headers.get('authorization') ?? undefined);
-      email = String(u?.email || '').toLowerCase();
-      if (!email) return { status: 401, headers, jsonBody: { error: 'Sesión inválida' } };
-      if (!__QEP_EMAILS.includes(email)) return { status: 403, headers, jsonBody: { error: 'Sin acceso a pagos de QuickBooks Ecuador' } };
-      const b = await req.json().catch(() => ({}));
+      if (email !== 'sistema') {
+        const u = await userFromToken(req.headers.get('authorization') ?? undefined);
+        email = String(u?.email || '').toLowerCase();
+        if (!email) return { status: 401, headers, jsonBody: { error: 'Sesión inválida' } };
+        if (!__QEP_EMAILS.includes(email)) return { status: 403, headers, jsonBody: { error: 'Sin acceso a pagos de QuickBooks Ecuador' } };
+      }
+      const b = req.__qepBody || (await req.json().catch(() => ({})));
       const qbo = new __QeQbo(await __qeConectar());
       const accion = String(b?.accion || '');
       if (accion === 'config') {
@@ -265,14 +268,14 @@ __appQE.http('qbo-ec-pagos', {
       if (accion === 'clientes') {
         const q = String(b.q || '').trim();
         if (q.length < 2) return { status: 200, headers, jsonBody: { clientes: [] } };
-        const rows = await qbo.http('GET', 'query', { query: `select Id, DisplayName, Balance, CurrencyRef from Customer where Active = true and DisplayName like '%${__qepEsc(q)}%' MAXRESULTS 40` });
+        const rows = await qbo.http('GET', 'query', { query: `select * from Customer where Active = true and DisplayName like '%${__qepEsc(q)}%' MAXRESULTS 40` });
         const cs = (rows.QueryResponse?.Customer || []).map((c) => ({ id: String(c.Id), nombre: c.DisplayName, saldo: __qepR2(c.Balance), moneda: c.CurrencyRef?.value || 'USD' }));
         return { status: 200, headers, jsonBody: { clientes: cs } };
       }
       if (accion === 'cliente') {
         const id = String(b.id || '');
         if (!/^\d+$/.test(id)) return { status: 400, headers, jsonBody: { error: 'Cliente inválido' } };
-        const [c, docs] = await Promise.all([qbo.query(`select Id, DisplayName, Balance, CurrencyRef from Customer where Id = '${id}'`), __qepAbiertos(qbo, id)]);
+        const [c, docs] = await Promise.all([qbo.query(`select * from Customer where Id = '${id}'`), __qepAbiertos(qbo, id)]);
         if (!c[0]) return { status: 404, headers, jsonBody: { error: 'Cliente no encontrado' } };
         return { status: 200, headers, jsonBody: { cliente: { id, nombre: c[0].DisplayName, saldo: __qepR2(c[0].Balance), moneda: c[0].CurrencyRef?.value || 'USD' }, docs } };
       }
@@ -289,7 +292,7 @@ __appQE.http('qbo-ec-pagos', {
       }
       if (accion === 'recientes') {
         const desde = new Date(Date.now() - 45 * 864e5).toISOString().slice(0, 10);
-        const rows = await qbo.query(`select Id, TxnDate, TotalAmt, UnappliedAmt, CustomerRef, PaymentRefNum, PrivateNote, MetaData from Payment where MetaData.CreateTime >= '${desde}' ORDERBY MetaData.CreateTime DESC`);
+        const rows = await qbo.query(`select * from Payment where MetaData.CreateTime >= '${desde}' ORDERBY MetaData.CreateTime DESC`);
         const ps = rows.filter((p) => String(p.PrivateNote || '').startsWith('Gloval One · ')).slice(0, 200).map((p) => ({
           id: String(p.Id), fecha: p.TxnDate, total: __qepR2(p.TotalAmt), sin_aplicar: __qepR2(p.UnappliedAmt), cliente: p.CustomerRef?.name || '',
           referencia: p.PaymentRefNum || '', usuario: String(p.PrivateNote).split(' · ')[1] || '', creado: p.MetaData?.CreateTime || null }));
