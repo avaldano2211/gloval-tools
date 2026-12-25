@@ -1,1 +1,1 @@
-deploy/api_magaya_wr_orch_25dic/api_magaya_wr_orch_25dic.zip
+deploy/api_qbo_multi_25dic/api_qbo_multi_25dic.zip
