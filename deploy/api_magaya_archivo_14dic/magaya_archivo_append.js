@@ -529,7 +529,7 @@ __appMA.http('magaya-archivo', {
         const tablas = (Array.isArray(body.tablas) ? body.tablas : []).map(String).filter((t) => /^[a-z_][a-z0-9_]{1,80}$/i.test(t)).slice(0, 20);
         const pool = await __poolSisMA();
         const r = await pool.request().input('p', __mssqlMA.NVarChar(__mssqlMA.MAX), JSON.stringify(tablas))
-          .query("SELECT t.name AS tabla, c.name AS columna, ty.name AS tipo FROM sys.tables t JOIN sys.columns c ON c.object_id = t.object_id JOIN sys.types ty ON ty.user_type_id = c.user_type_id WHERE t.name IN (SELECT value FROM OPENJSON(@p)) ORDER BY t.name, c.column_id");
+          .query("SELECT t.name AS tabla, c.name AS columna, ty.name AS tipo FROM sys.tables t JOIN sys.columns c ON c.object_id = t.object_id JOIN sys.types ty ON ty.user_type_id = c.user_type_id WHERE t.name COLLATE DATABASE_DEFAULT IN (SELECT value COLLATE DATABASE_DEFAULT FROM OPENJSON(@p)) ORDER BY t.name, c.column_id");
         const out = {}; for (const f of r.recordset || []) (out[f.tabla] = out[f.tabla] || []).push(f.columna + ':' + f.tipo);
         return { jsonBody: { ok: true, tablas: out } };
       }
@@ -562,7 +562,7 @@ __appMA.http('magaya-archivo', {
           const trozo = lista.slice(i, i + 4000).map((d) => d.g);
           const r = await pool.request().input('p', __mssqlMA.NVarChar(__mssqlMA.MAX), JSON.stringify(trozo))
             .input('of', __mssqlMA.NVarChar(10), of).input('of3', __mssqlMA.NVarChar(10), OF3[of])
-            .query(`SELECT j.g FROM OPENJSON(@p) WITH (g NVARCHAR(80) '$') j WHERE NOT (${CHK[tipo]})`);
+            .query(`SELECT j.g FROM OPENJSON(@p) WITH (g NVARCHAR(80) '$') j WHERE NOT (${CHK[tipo].replace(/= j\.g\b/g, '= j.g COLLATE DATABASE_DEFAULT').replace(/= @of3\b/g, '= @of3 COLLATE DATABASE_DEFAULT').replace(/= @of\b/g, '= @of COLLATE DATABASE_DEFAULT')})`);
           for (const f of r.recordset || []) faltan.push(docs.get(f.g));
         }
         const porAnio = {}; for (const d of lista) { const y = (d.p.split('/')[2]) || '?'; (porAnio[y] = porAnio[y] || { archivo: 0, faltan: 0 }).archivo++; }
