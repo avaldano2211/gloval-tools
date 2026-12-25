@@ -772,7 +772,7 @@ class QaCargador {
         return ids;
       }
     }
-    if (!mag || !def || !this.esAR(mag) || this.cuenta(mag).Id === defId || this.curCuenta(mag) !== this.curCuenta(def)) { await this.estado.put(k, { ...st, ar: defId, rc: 'no', rv: st.t === 'Payment' ? 4 : 3 }); return null; }
+    if (!mag || !def || !this.esAR(mag) || this.cuenta(mag).Id === defId || this.curCuenta(mag) !== this.curCuenta(def)) { await this.estado.put(k, { ...st, ar: defId, rc: 'no', rv: st.t === 'Payment' ? 5 : 3 }); return null; }
     let P;
     if (st.t === 'Payment') {
       // QBO descarga cada factura/NC aplicada en la CxC donde ESA factura quedó: la de sistema (1211/1213) si se creó
@@ -793,12 +793,12 @@ class QaCargador {
       let viejo = null; for (const [kk, a] of this.cuentas) if (a.Id === viejoId && /^\d/.test(kk)) { viejo = kk; break; }
       P = [];
       const magId = this.cuenta(mag).Id;
-      for (const [num, id, h, f] of [[def, defId, hS, fS], [viejo, viejoId, d.th - hS, d.tf - fS]]) {
-        if ((!h && !f) || id === magId || (num === viejo && viejoId === defId)) continue;
+      for (const [num, id, h, f] of [[def, defId, hS, fS], ...(viejoId === defId ? [] : [[viejo, viejoId, d.th - hS, d.tf - fS]])]) {
+        if ((!h && !f) || id === magId) continue;
         if (!num) throw new QaError('rc_sin_cxc', `cuenta ${id} sin número`);
         P.push({ num, h, f, ent: d.entity, desc: 'Reclasificación CxC (cobro)' }, { num: mag, h: -h, f: -f, ent: d.entity, desc: 'Reclasificación CxC (cobro)' });
       }
-      if (!P.length) { await this.estado.put(k, { ...st, ar: defId, rc: 'no', rv: 4 }); return null; }
+      if (!P.length) { await this.estado.put(k, { ...st, ar: defId, rc: 'no', rv: 5 }); return null; }
     } else {
       // carga13: factura/NC que QBO dejó fuera de la CxC de sistema (anterior al intercambio): ya está en la cuenta de Magaya
       if (this.sistemaIds && !this.sistemaIds.has(String(st.id))) { await this.estado.put(k, { ...st, ar: null, rc: 'no', rv: 3 }); return null; }
@@ -1420,7 +1420,7 @@ async function __qaCorrer({ desde, hasta, limiteMs, avanzarCursor = false, log =
             if (t !== 'Payment') L.sistemaIds.add(String(c.id));
             if (!k) { resumen.rcSinEstado++; continue; }
             const v = estado.map.get(k);
-            if (t === 'Payment') { pagosGL.add(k); if (!(v && v.rv >= 4)) malos.add(k); }
+            if (t === 'Payment') { pagosGL.add(k); if (!(v && v.rv >= 4)) malos.add(k); else if (v.rc === 'no' && v.rv !== 5) { malos.add(k); forzar.add(k); } }
             else if (!(v && v.rv >= 3)) malos.add(k);
           }
         };

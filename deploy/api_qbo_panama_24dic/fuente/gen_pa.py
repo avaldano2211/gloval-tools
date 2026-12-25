@@ -85,3 +85,20 @@ r1("if (!cfg.importado) cfg.minutos", "if (!cfg.importadoPa) cfg.minutos")
 r1("for (const c of ['activo', 'cursor', 'hasta',", "for (const c of ['hastaHoy', 'activo', 'cursor', 'hasta',")
 open('/tmp/pa/gen/pa_block.js', 'w', encoding='utf8').write(s)
 print('carga2 ok')
+# --- 7. carga3: RC de cobros. En PA la CxC de sistema (74 #1002) no es la de Magaya (10020): el cobro también se reclasifica.
+s = open('/tmp/pa/gen/pa_block.js', encoding='utf8').read()
+r1("for (const [num, id, h, f] of [[def, defId, hS, fS], [viejo, viejoId, d.th - hS, d.tf - fS]]) {\n        if ((!h && !f) || id === magId || (num === viejo && viejoId === defId)) continue;",
+   "for (const [num, id, h, f] of [[def, defId, hS, fS], ...(viejoId === defId ? [] : [[viejo, viejoId, d.th - hS, d.tf - fS]])]) {\n        if ((!h && !f) || id === magId) continue;")
+r1("if (!P.length) { await this.estado.put(k, { ...st, ar: defId, rc: 'no', rv: 4 }); return null; }",
+   "if (!P.length) { await this.estado.put(k, { ...st, ar: defId, rc: 'no', rv: 5 }); return null; }")
+r1("if (t === 'Payment') { pagosGL.add(k); if (!(v && v.rv >= 4)) malos.add(k); }",
+   "if (t === 'Payment') { pagosGL.add(k); if (!(v && v.rv >= 4)) malos.add(k); else if (v.rc === 'no' && v.rv !== 5) { malos.add(k); forzar.add(k); } }")
+open('/tmp/pa/gen/pa_block.js', 'w', encoding='utf8').write(s)
+print('carga3 ok')
+s = open('/tmp/pa/gen/pa_block.js', encoding='utf8').read()
+r1("this.curCuenta(mag) !== this.curCuenta(def)) { await this.estado.put(k, { ...st, ar: defId, rc: 'no', rv: st.t === 'Payment' ? 4 : 3 }); return null; }",
+   "this.curCuenta(mag) !== this.curCuenta(def)) { await this.estado.put(k, { ...st, ar: defId, rc: 'no', rv: st.t === 'Payment' ? 5 : 3 }); return null; }")
+a = "  const etiqueta = /^\\d{13}$/.test(rucNum) ? 'RUC' : (/^\\d{10}$/.test(rucNum) ? 'CI' : 'ID');"
+r1(a, "  const etiqueta = rucNum ? 'RUC' : 'ID'; // Panamá: el identificador de Magaya es el RUC")
+open('/tmp/pa/gen/pa_block.js', 'w', encoding='utf8').write(s)
+print('carga3b ok')

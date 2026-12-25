@@ -19,3 +19,9 @@ Hilo "Abrir compañía de Panamá en QuickBooks". Pedido de Andrés: reconstruir
 - Ahora: regex `^PA\/`, estado `importar_pa.json`, marca `config.importadoPa`; re-lista y re-importa cada ~hora lo nuevo de la copia
   (ventanas nuevas de magaya-archivo). `config.hastaHoy: true` mueve `hasta` a hoy (hora Panamá) en cada corrida.
 - Reversa: api_qbo_panama1_24dic.zip (o api_magaya_partes_24dic.zip).
+
+## api_qbo_panama3_24dic.zip (25-dic 00:2xZ)
+- Cobros: QBO los descarga de la CxC de sistema 74 (#1002) pero Magaya usa 10020; la copia de Ecuador saltaba el RC del cobro
+  cuando la CxC "vieja" = la de sistema (en EC no importaba porque sistema = cuenta Magaya). Ahora el cobro se reclasifica.
+- Paso 0: cobros ya cargados con rc 'no' (rv 4) se rehacen; rv 5 = cobro revisado sin nada que mover.
+- Reversa: api_qbo_panama2_24dic.zip.
