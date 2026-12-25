@@ -1,0 +1,17 @@
+# api_qbo_ec_pagos_25dic (25-dic-2026)
+
+= deploy/api_qbo_multi_25dic/api_qbo_multi3_25dic.zip (vivo b89da52) + qbo_ec_pagos_block.js al final de dist/index.js
+(bloque "QBO-EC-PAGOS ... fin QBO-EC-PAGOS"). Zip armado copiando cada entrada del zip vivo (mismos permisos), solo cambia dist/index.js.
+
+Ruta nueva POST api/qbo-ec-pagos (pantalla Finanzas → QuickBooks → "Ecuador · Aplicar pagos", front GES 20f4a82):
+acciones config | clientes {q} | cliente {id} | registrar {...soloVer} | recientes. Lo abierto del cliente = reporte
+AgedReceivableDetail de QBO EC (facturas y créditos sin aplicar: asientos TRANSF-/CRUCE- del cargador, notas de crédito).
+registrar crea un Payment con LinkedTxn (Invoice / JournalEntry / CreditMemo).
+
+Seguridad (app settings):
+- QBO_EC_PAGOS_EMAILS (por defecto Andrés y Cindy).
+- QBO_EC_PAGOS_ESCRIBIR = '1' para escribir en QBO. Sin eso, todo es simulación.
+- QBO_EC_PAGOS_DESDE (por defecto 2027-01-01): cobros con dinero solo con fecha >= esa (hasta 31-dic entran desde Magaya).
+- Bitácora: blob qbo-ecuador/pagos/log/<fecha>.jsonl.
+
+Reversa: apuntar PUBLICAR_API.txt a deploy/api_qbo_multi_25dic/api_qbo_multi3_25dic.zip
