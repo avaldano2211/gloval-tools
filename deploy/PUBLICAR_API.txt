@@ -1,1 +1,1 @@
-deploy/api_magaya_wr_25dic/api_magaya_wr_25dic.zip
+deploy/api_qbo_panama_entidades_25dic/api_qbo_panama_entidades_25dic.zip
