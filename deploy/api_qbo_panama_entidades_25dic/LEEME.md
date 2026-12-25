@@ -10,3 +10,11 @@ Pedido de Andrés: "replica todos los clientes y proveedores con su información
   (clientes: Client; proveedores: Vendor, Carrier, ForwardingAgent, CustomsBroker, WarehouseProvider; solo activos).
 - Reversa de datos: `qbo-panama/clientes/reversa/<fecha>.jsonl` (versión anterior de cada cliente/proveedor; creados con creado:true).
 - Reversa del API: volver PUBLICAR_API.txt a `deploy/api_magaya_wr_25dic/api_magaya_wr_25dic.zip`.
+
+## api_qbo_panama_borrados_25dic.zip (25-dic, sobre api_qbo_panama_entidades_25dic.zip)
+- Agrega `pa_borrados.js` (QBO-PA-BORRADOS) después de `===== fin QBO-PA-ENTIDADES =====`.
+- `POST /api/qbo-panama-borrados { desdeImport?, aplicar?: [guids] }`: documentos borrados en Magaya PA (están en raw pero no
+  en la recopia completa del 25-dic). Con `aplicar`: respaldo del XML en `qbo-panama/borrados/reversa/`, marca Voided en raw y
+  pone los GUID en config.rehacer (el timer borra el objeto QBO y sus asientos).
+- Caso que lo motivó: cheque 1954 (2-nov-2026) está dos veces; la versión a "JESSICA SANTAMARIA" (vendedora) se borró en Magaya.
+- Reversa del API: volver PUBLICAR_API.txt a `api_qbo_panama_entidades_25dic.zip`.
